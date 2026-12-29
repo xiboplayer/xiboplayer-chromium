@@ -60,6 +60,8 @@ teardown() { harness_teardown; }
     curl -s -o /dev/null -X POST -H "Origin: http://localhost:$PORT" "http://localhost:$PORT/heartbeat"
     sleep 1
     curl -s -o /dev/null -X POST -H "Origin: http://localhost:$PORT" "http://localhost:$PORT/heartbeat"
+    # Other requests are no sign of a page being loaded.
+    curl -s -o /dev/null "http://localhost:$PORT/player/api/v2/media/1"
     sleep 1.4
     alive "$LAUNCHER_PID"
     local rc=0
@@ -74,11 +76,12 @@ teardown() { harness_teardown; }
     launch
     wait_until 10 browser_up
     curl -s -o /dev/null -X POST -H "Origin: http://localhost:$PORT" "http://localhost:$PORT/heartbeat"
-    curl -s -o /dev/null -H "Sec-Fetch-Dest: document" "http://localhost:$PORT/player/setup.html"
+    # As the service worker passes it on: nothing but the URL says that it is a page.
+    curl -s -o /dev/null -H "Sec-Fetch-Dest: empty" "http://localhost:$PORT/player/setup.html?unlocked=1"
     curl -s -o /dev/null -X POST -H "Origin: https://widget.example" "http://localhost:$PORT/heartbeat"
-    curl -s -o /dev/null "http://localhost:$PORT/player/"
     sleep 2
     alive "$LAUNCHER_PID"
+    absent "No heartbeat" "$W/log"
 }
 
 @test "without a display the launcher fails at once, so systemd can retry" {

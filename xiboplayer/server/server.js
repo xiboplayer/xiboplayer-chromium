@@ -75,7 +75,8 @@ function watchPage(server) {
   let timer;
   server.on('request', (req) => {
     // A page being loaded (the setup page, say) is watched from its own first heartbeat.
-    if (req.headers['sec-fetch-dest'] === 'document') clearTimeout(timer);
+    // Tell by the URL: behind the service worker no header marks a page load.
+    if (/^\/player\/(index\.html|setup\.html)?(\?|$)/.test(req.url)) clearTimeout(timer);
     if (req.method !== 'POST' || req.url !== '/heartbeat') return;
     if (req.headers.origin !== `http://localhost:${serverPort}`) return; // embedded pages do not count
     clearTimeout(timer);
