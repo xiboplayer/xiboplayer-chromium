@@ -52,3 +52,31 @@ teardown() { harness_teardown; }
     wait "$LAUNCHER_PID"
     gone "$(cat "$W/browser.pid")"
 }
+
+@test "a page that stops sending heartbeats restarts the player" {
+    export XIBOPLAYER_PAGE_TIMEOUT=2
+    launch
+    wait_until 10 browser_up
+    curl -s -o /dev/null -X POST -H "Origin: http://localhost:$PORT" "http://localhost:$PORT/heartbeat"
+    sleep 1
+    curl -s -o /dev/null -X POST -H "Origin: http://localhost:$PORT" "http://localhost:$PORT/heartbeat"
+    sleep 1.4
+    alive "$LAUNCHER_PID"
+    local rc=0
+    wait_until 6 gone "$LAUNCHER_PID"
+    wait "$LAUNCHER_PID" || rc=$?
+    [[ "$rc" -eq 1 ]]
+    grep -q "No heartbeat from the page" "$W/log"
+}
+
+@test "a newly loaded page is not watched before its first heartbeat" {
+    export XIBOPLAYER_PAGE_TIMEOUT=1
+    launch
+    wait_until 10 browser_up
+    curl -s -o /dev/null -X POST -H "Origin: http://localhost:$PORT" "http://localhost:$PORT/heartbeat"
+    curl -s -o /dev/null -H "Sec-Fetch-Dest: document" "http://localhost:$PORT/player/setup.html"
+    curl -s -o /dev/null -X POST -H "Origin: https://widget.example" "http://localhost:$PORT/heartbeat"
+    curl -s -o /dev/null "http://localhost:$PORT/player/"
+    sleep 2
+    alive "$LAUNCHER_PID"
+}

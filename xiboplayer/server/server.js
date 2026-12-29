@@ -61,6 +61,28 @@ console.log(`[Server] PWA path: ${pwaPath}`);
 console.log(`[Server] Port: ${serverPort}`);
 console.log(`[Server] Data dir: ${dataDir}`);
 
+// A crashed or hung page leaves the browser process running, so nobody else can
+// notice it. The page posts /heartbeat from its main thread every 30 s; once it has
+// started, a long silence ends this server and the launcher restarts the player.
+// A page that never sends one (older PWA) is not watched. Timers follow the
+// monotonic clock, so a clock correction or a suspend does not count as silence.
+const pageTimeout = Number(process.env.XIBOPLAYER_PAGE_TIMEOUT) || 180;
+
+function watchPage(server) {
+  let timer;
+  server.on('request', (req) => {
+    // A page being loaded (the setup page, say) is watched from its own first heartbeat.
+    if (req.headers['sec-fetch-dest'] === 'document') clearTimeout(timer);
+    if (req.method !== 'POST' || req.url !== '/heartbeat') return;
+    if (req.headers.origin !== `http://localhost:${serverPort}`) return; // embedded pages do not count
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      console.error(`[Server] No heartbeat from the page for ${pageTimeout} s, exiting`);
+      process.exit(1);
+    }, pageTimeout * 1000);
+  });
+}
+
 // Import SDK modules (ESM) and start server
 Promise.all([
   import('@xiboplayer/proxy'),
@@ -84,6 +106,8 @@ Promise.all([
   const isLead = rawConfig?.sync?.isLead;
   const displayId = rawConfig?.hardwareKey;
   return startServer({ port: serverPort, listenAddress, pwaPath, appVersion: APP_VERSION, pwaConfig, configFilePath: configPath, dataDir, allowShellCommands, syncSecret, syncGroupId, isLead, displayId });
+}).then(({ server }) => {
+  watchPage(server);
 }).catch((err) => {
   console.error('[Server] Failed to start:', err.message);
   process.exit(1);
