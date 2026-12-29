@@ -77,6 +77,19 @@ install -m644 "$SCRIPT_DIR/xiboplayer/xiboplayer.png" \
 # ── Package ───────────────────────────────────────────────────────────
 pkg_write_control
 pkg_write_alternatives
+# $2 is the version being upgraded; it is empty on a first install. A player that
+# keeps running would serve the new files with the old server.
+cat >> "$PKGDIR/DEBIAN/postinst" << 'EOF'
+if [ "$1" = "configure" ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
+    systemctl list-units 'user@*.service' --state=active --plain --no-legend |
+    while read -r unit _; do
+        uid="${unit#user@}"
+        uid="${uid%.service}"
+        systemctl --user -M "${uid}@" daemon-reload || true
+        systemctl --user -M "${uid}@" --no-block try-restart xiboplayer-chromium.service || true
+    done
+fi
+EOF
 pkg_build_binary_deb
 pkg_show_result_deb
 

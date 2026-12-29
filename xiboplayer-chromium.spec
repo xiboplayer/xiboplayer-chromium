@@ -113,8 +113,8 @@ gtk-update-icon-cache %{_datadir}/icons/hicolor &>/dev/null || :
 echo ""
 echo "  Xibo Player (Chromium) installed."
 echo ""
-echo "  1. Run 'xiboplayer-chromium' once — creates ~/.config/xiboplayer/config.json"
-echo "  2. Edit ~/.config/xiboplayer/config.json — set cmsUrl to your CMS address"
+echo "  1. Run 'xiboplayer-chromium' once — creates ~/.config/xiboplayer/chromium/config.json"
+echo "  2. Edit ~/.config/xiboplayer/chromium/config.json — set cmsUrl to your CMS address"
 echo "  3. systemctl --user enable --now xiboplayer-chromium.service"
 echo ""
 
@@ -129,6 +129,9 @@ if [ $1 -eq 0 ] ; then
     touch --no-create %{_datadir}/icons/hicolor &>/dev/null
     gtk-update-icon-cache %{_datadir}/icons/hicolor &>/dev/null || :
 fi
+# After an upgrade, restart the running players: they would serve the new files
+# with the old server.
+%systemd_user_postun_with_restart %{name}.service
 
 %changelog
 * Wed Nov 18 2026 Pau Aliagas <linuxnow@gmail.com> - 0.7.23-1
