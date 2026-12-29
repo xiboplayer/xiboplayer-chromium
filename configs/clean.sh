@@ -23,7 +23,8 @@
 #     .pwa-version       — tracks bundled PWA version for Code Cache invalidation
 #     Crashpad/          — crash dump reports
 #
-#   Session dir (~/.local/share/xiboplayer/<instance>/):
+#   Session dir (~/.local/share/xiboplayer/<instance>/ for Electron,
+#   ~/.local/share/xiboplayer/<instance>/Default/ for Chromium):
 #     Local Storage/     — AUTH: hardwareKey, xmrChannel, CMS config (localStorage)
 #     IndexedDB/         — AUTH: hardwareKey backup, xmrPubKey/xmrPrivKey
 #                          CONTENT: offline schedule cache, stats, logs
@@ -66,6 +67,12 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/$INSTANCE"
 SESSION_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/xiboplayer/$INSTANCE"
 SHARED_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/xiboplayer/shared"
 
+# Chromium keeps the profile one level down, Electron in the session dir itself
+PROFILE_DIR="$SESSION_DIR"
+if [ -d "$SESSION_DIR/Default" ]; then
+  PROFILE_DIR="$SESSION_DIR/Default"
+fi
+
 if [ ! -d "$CONFIG_DIR" ] && [ ! -d "$SESSION_DIR" ]; then
   echo "Instance '$INSTANCE' not found"
   exit 1
@@ -76,24 +83,27 @@ clean_content() {
   echo "Clearing content cache (shared media)..."
   rm -rf "$SHARED_DIR"/cache/*/media
   # Also clear Service Worker CacheStorage (precached responses)
-  rm -rf "$SESSION_DIR/Service Worker/CacheStorage"
+  rm -rf "$PROFILE_DIR/Service Worker/CacheStorage"
 }
 
 # Browser: Chromium rendering/compilation caches
 clean_browser() {
   echo "Clearing browser caches..."
-  rm -rf "$SESSION_DIR"/{Cache,Code\ Cache,GPUCache,DawnGraphiteCache,DawnWebGPUCache}
-  rm -rf "$SESSION_DIR"/{blob_storage,Shared\ Dictionary,Dictionaries,WebStorage}
+  rm -rf "$PROFILE_DIR"/{Cache,Code\ Cache,GPUCache,DawnGraphiteCache,DawnWebGPUCache}
+  rm -rf "$PROFILE_DIR"/{blob_storage,Shared\ Dictionary,Dictionaries,WebStorage}
   rm -f "$CONFIG_DIR/.pwa-version"
 }
 
 # Auth-safe full: everything except Local Storage + IndexedDB auth keys
 clean_full() {
   echo "Clearing all data except auth..."
-  # Remove everything in session dir except Local Storage and IndexedDB
-  find "$SESSION_DIR" -mindepth 1 -maxdepth 1 \
-    ! -name "Local Storage" ! -name "IndexedDB" \
-    -exec rm -rf {} + 2>/dev/null
+  # Remove everything except Local Storage and IndexedDB, wherever the profile is
+  local dir
+  for dir in "$SESSION_DIR" "$PROFILE_DIR"; do
+    find "$dir" -mindepth 1 -maxdepth 1 \
+      ! -path "$PROFILE_DIR" ! -name "Local Storage" ! -name "IndexedDB" \
+      -exec rm -rf {} + 2>/dev/null
+  done
   rm -rf "$SHARED_DIR"/cache/*/media
   rm -f "$CONFIG_DIR/.pwa-version"
   rm -rf "$CONFIG_DIR/Crashpad"
