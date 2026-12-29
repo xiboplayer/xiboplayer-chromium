@@ -157,6 +157,7 @@ stop_child() {
 BROWSER_PID=""
 SRV_PID=""
 UNCLUTTER_PID=""
+INHIBIT_PID=""
 
 cleanup() {
     local exit_code=$?
@@ -171,7 +172,8 @@ cleanup() {
     stop_child "$SRV_PID" "local server" 2
     rm -f "$SERVER_READY_FILE" "$LOCK_FILE"
     [[ -n "$UNCLUTTER_PID" ]] && kill "$UNCLUTTER_PID" 2>/dev/null
-    restore_screen_blanking
+    [[ -n "$INHIBIT_PID" ]] && kill "$INHIBIT_PID" 2>/dev/null
+    [[ "$PREVENT_SLEEP" == "true" ]] && restore_screen_blanking
     exit "$exit_code"
 }
 
@@ -194,6 +196,13 @@ trap 'exit 0' INT TERM HUP
 # Disable screen blanking / DPMS
 # ---------------------------------------------------------------------------
 disable_screen_blanking() {
+    # Works on any desktop that respects logind, and ends with this process.
+    if command -v systemd-inhibit &>/dev/null; then
+        systemd-inhibit --what=idle --who=xiboplayer --why="Digital signage" \
+            tail --pid=$$ -f /dev/null &
+        INHIBIT_PID=$!
+    fi
+
     if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
         if command -v gsettings &>/dev/null; then
             gsettings set org.gnome.desktop.session idle-delay 0 2>/dev/null || true
@@ -205,6 +214,16 @@ disable_screen_blanking() {
             kwriteconfig5 --file powermanagementprofilesrc \
                 --group AC --group DPMSControl --key idleTime 0 2>/dev/null || true
             echo "[xiboplayer] Disabled KDE screen blanking (Wayland)." >&2
+        fi
+        # Plasma 6 moved these settings
+        if command -v kwriteconfig6 &>/dev/null; then
+            kwriteconfig6 --notify --file powerdevilrc --group AC --group Display \
+                --key TurnOffDisplayWhenIdle --type bool false 2>/dev/null || true
+            kwriteconfig6 --notify --file powerdevilrc --group AC --group SuspendAndShutdown \
+                --key AutoSuspendAction 0 2>/dev/null || true
+            kwriteconfig6 --notify --file kscreenlockerrc --group Daemon \
+                --key Autolock --type bool false 2>/dev/null || true
+            echo "[xiboplayer] Disabled Plasma 6 screen blanking (Wayland)." >&2
         fi
     fi
 

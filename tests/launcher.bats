@@ -168,3 +168,40 @@ teardown() { harness_teardown; }
     [[ "$(XIBO_GPU=from-env gpu)" == from-env ]]
     [[ "$(XIBO_GPU=from-env gpu --gpu=from-cli)" == from-cli ]]
 }
+
+@test "preventSleep holds an idle inhibitor for as long as the player runs" {
+    cat > "$W/bin/systemd-inhibit" <<'SH'
+#!/bin/bash
+echo "systemd-inhibit $*" >> "$W/tools.log"
+while [[ "$1" == -* ]]; do shift; done
+exec "$@"
+SH
+    launch
+    wait_until 10 browser_up
+    grep -q "^systemd-inhibit .*--what=idle" "$W/tools.log"
+    local inhibitor
+    inhibitor=$(pgrep -f "tail --pid=$LAUNCHER_PID ")
+    kill -TERM "$LAUNCHER_PID"
+    wait_until 6 gone "$LAUNCHER_PID"
+    wait_until 3 gone "$inhibitor"
+}
+
+@test "preventSleep false leaves the desktop alone" {
+    write_config '{"preventSleep": false}'
+    export WAYLAND_DISPLAY=wayland-99
+    launch
+    wait_until 10 browser_up
+    kill -TERM "$LAUNCHER_PID"
+    wait_until 6 gone "$LAUNCHER_PID"
+    absent inhibit "$W/tools.log"
+    absent gsettings "$W/tools.log"
+    absent xset "$W/tools.log"
+}
+
+@test "Plasma 6 is told not to blank or lock the screen" {
+    export WAYLAND_DISPLAY=wayland-99
+    launch
+    wait_until 10 browser_up
+    grep -q "^kwriteconfig6 .*TurnOffDisplayWhenIdle --type bool false" "$W/tools.log"
+    grep -q "^kwriteconfig6 .*Autolock --type bool false" "$W/tools.log"
+}
