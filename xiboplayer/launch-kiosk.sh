@@ -44,6 +44,11 @@ if ! command -v jq &>/dev/null; then
     exit 1
 fi
 
+# One JSON object and nothing else. Not "jq -e type": jq 1.6 accepts an empty file there.
+is_json_object() {
+    jq -es 'length == 1 and (.[0] | type == "object")' "$1" &>/dev/null
+}
+
 # Read a JSON key from config, setting the named shell variable if present.
 cfg_read() {
     local varname="$1" key="$2" file="$3"
@@ -182,7 +187,7 @@ trap 'exit 0' INT TERM HUP
 # the PWA shows the setup screen instead of booting from ghost config.
 # That data includes the identity of the display, so a file that cannot be read
 # (cut short by a power failure, say) must not count as unconfigured.
-if [[ -e "$CONFIG_FILE" ]] && ! jq -e 'type == "object"' "$CONFIG_FILE" &>/dev/null; then
+if [[ -e "$CONFIG_FILE" ]] && ! is_json_object "$CONFIG_FILE"; then
     echo "[xiboplayer] ERROR: $CONFIG_FILE is damaged. Using defaults and keeping the browser data." >&2
 elif [[ -d "$DATA_DIR" && -z "$(jq -r '.cmsUrl // empty' "$CONFIG_FILE" 2>/dev/null)" ]]; then
     rm -rf "$DATA_DIR/Default/Local Storage" \
@@ -645,7 +650,7 @@ build_chromium_args() {
 prepare_profile() {
     local prefs="$DATA_DIR/Default/Preferences" current='{}'
     mkdir -p "$DATA_DIR/Default" || return 1
-    if jq -e 'type == "object"' "$prefs" &>/dev/null; then
+    if is_json_object "$prefs"; then
         current=$(<"$prefs")
     fi
     # exit_type/exited_cleanly: no "didn't shut down correctly" prompt after a power cut

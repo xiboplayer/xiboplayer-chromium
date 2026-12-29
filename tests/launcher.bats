@@ -124,6 +124,14 @@ teardown() { harness_teardown; }
     ' "$PROFILE/Default/Preferences"
 }
 
+@test "empty browser preferences are written again" {
+    mkdir -p "$PROFILE/Default"
+    : > "$PROFILE/Default/Preferences"
+    launch
+    wait_until 10 browser_up
+    jq -es '.[0].profile.exit_type == "Normal"' "$PROFILE/Default/Preferences"
+}
+
 @test "a damaged or unwritable profile does not stop the launcher" {
     mkdir -p "$PROFILE/Default/Preferences.new"
     echo '{"profile":' > "$PROFILE/Default/Preferences"
@@ -256,8 +264,8 @@ identity_kept() { [[ -e "$PROFILE/Default/Local Storage/key" && -e "$PROFILE/Def
 @test "a damaged config.json does not clear the display identity" {
     local text
     text=$(cat "$CONFIG")
-    # Cut short, and empty.
-    for text in "${text:0:60}" ""; do
+    # Cut short, empty (jq 1.6 finds nothing wrong with that) and blank.
+    for text in "${text:0:60}" "" $' \n'; do
         make_identity
         printf '%s' "$text" > "$CONFIG"
         launch
