@@ -243,3 +243,43 @@ SH
     grep -qx -- "--enable-logging=stderr" "$W/browser.args"
     absent "--v=" "$W/browser.args"
 }
+
+make_identity() {
+    mkdir -p "$PROFILE/Default/Local Storage" "$PROFILE/Default/IndexedDB"
+    touch "$PROFILE/Default/Local Storage/key" "$PROFILE/Default/IndexedDB/key"
+}
+identity_kept() { [[ -e "$PROFILE/Default/Local Storage/key" && -e "$PROFILE/Default/IndexedDB/key" ]]; }
+
+@test "a damaged config.json does not clear the display identity" {
+    local text
+    text=$(cat "$CONFIG")
+    # Cut short, and empty.
+    for text in "${text:0:60}" ""; do
+        make_identity
+        printf '%s' "$text" > "$CONFIG"
+        launch
+        wait_until 10 grep -q "Starting local server" "$W/log"
+        identity_kept
+        grep -q "damaged" "$W/log"
+        kill -TERM "$LAUNCHER_PID"
+        wait_until 6 gone "$LAUNCHER_PID"
+    done
+}
+
+@test "a config.json without a CMS clears old browser data" {
+    make_identity
+    write_config '{"cmsUrl": ""}'
+    launch
+    wait_until 10 browser_up
+    [[ ! -e "$PROFILE/Default/Local Storage" && ! -e "$PROFILE/Default/IndexedDB" ]]
+}
+
+@test "a second start does not clear the data of the running player" {
+    launch
+    wait_until 10 browser_up
+    make_identity
+    write_config '{"cmsUrl": ""}'
+    "$LAUNCHER" --server-dir="$W/srv" > "$W/log2" 2>&1 3>&- || true
+    grep -q "Already running" "$W/log2"
+    identity_kept
+}

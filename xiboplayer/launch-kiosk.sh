@@ -121,20 +121,9 @@ chmod 600 "$CONFIG_FILE" 2>/dev/null || true
 PLAYER_URL="http://localhost:${SERVER_PORT}/player/"
 [[ -n "${LOG_LEVEL:-}" ]] && PLAYER_URL="${PLAYER_URL}?logLevel=${LOG_LEVEL}"
 
-# No cmsUrl in config.json → unconfigured. Wipe stale browser data so
-# the PWA shows the setup screen instead of booting from ghost config.
 DATA_SUFFIX="chromium"
 [[ -n "$INSTANCE" ]] && DATA_SUFFIX="chromium-${INSTANCE}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/xiboplayer/${DATA_SUFFIX}"
-CMS_URL=$(jq -r '.cmsUrl // empty' "$CONFIG_FILE" 2>/dev/null) || true
-if [[ -z "$CMS_URL" && -d "$DATA_DIR" ]]; then
-    rm -rf "$DATA_DIR/Default/Local Storage" \
-           "$DATA_DIR/Default/IndexedDB" \
-           "$DATA_DIR/Default/Service Worker" \
-           "$DATA_DIR/Default/Cache" \
-           "$DATA_DIR/Default/Code Cache" 2>/dev/null || true
-    echo "[xiboplayer] Unconfigured — cleared stale browser data" >&2
-fi
 
 # ---------------------------------------------------------------------------
 # Locking — prevent duplicate instances
@@ -188,6 +177,21 @@ fi
 trap cleanup EXIT
 # A requested stop is a clean exit.
 trap 'exit 0' INT TERM HUP
+
+# No cmsUrl in config.json → unconfigured. Wipe stale browser data so
+# the PWA shows the setup screen instead of booting from ghost config.
+# That data includes the identity of the display, so a file that cannot be read
+# (cut short by a power failure, say) must not count as unconfigured.
+if [[ -e "$CONFIG_FILE" ]] && ! jq -e 'type == "object"' "$CONFIG_FILE" &>/dev/null; then
+    echo "[xiboplayer] ERROR: $CONFIG_FILE is damaged. Using defaults and keeping the browser data." >&2
+elif [[ -d "$DATA_DIR" && -z "$(jq -r '.cmsUrl // empty' "$CONFIG_FILE" 2>/dev/null)" ]]; then
+    rm -rf "$DATA_DIR/Default/Local Storage" \
+           "$DATA_DIR/Default/IndexedDB" \
+           "$DATA_DIR/Default/Service Worker" \
+           "$DATA_DIR/Default/Cache" \
+           "$DATA_DIR/Default/Code Cache" 2>/dev/null || true
+    echo "[xiboplayer] Unconfigured — cleared stale browser data" >&2
+fi
 
 # ---------------------------------------------------------------------------
 # Disable screen blanking / DPMS
