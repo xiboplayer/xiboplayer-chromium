@@ -228,3 +228,11 @@ SH
     launch
     wait_until 10 browser_up
 }
+
+@test "a browser path with capital letters is found" {
+    mkdir "$W/My Browser"
+    cp "$W/bin/fakebrowser" "$W/My Browser/Chrome"
+    write_config "{\"browser\": \"$W/My Browser/Chrome\"}"
+    launch
+    wait_until 10 browser_up
+}

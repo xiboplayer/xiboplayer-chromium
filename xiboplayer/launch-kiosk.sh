@@ -273,8 +273,8 @@ resolve_browser() {
             done
             ;;
         *)
-            if command -v "$browser_lower" &>/dev/null; then
-                echo "$browser_lower"
+            if command -v "$BROWSER" &>/dev/null; then
+                echo "$BROWSER"
                 return
             fi
             ;;
