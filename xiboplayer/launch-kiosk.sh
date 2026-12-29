@@ -82,17 +82,10 @@ else
     fi
 fi
 
-# CLI overrides
 INSTANCE=""
 for arg in "$@"; do
     case "$arg" in
-        --port=*) SERVER_PORT="${arg#*=}" ;;
         --instance=*) INSTANCE="${arg#*=}" ;;
-        --server-dir=*) SERVER_DIR="${arg#*=}" ;;
-        --pwa-path=*) PWA_PATH="${arg#*=}" ;;
-        --no-kiosk) KIOSK_MODE="false" ;;
-        --log-level=*) LOG_LEVEL="${arg#*=}" ;;
-        --gpu=*) GPU_PREFERENCE="${arg#*=}" ;;
     esac
 done
 
@@ -109,6 +102,19 @@ if [[ -n "$INSTANCE" ]]; then
         mkdir -p "$CONFIG_DIR"
     fi
 fi
+# Environment and command line win over every config file, so they come last.
+[[ -n "${XIBO_GPU:-}" ]] && GPU_PREFERENCE="$XIBO_GPU"
+for arg in "$@"; do
+    case "$arg" in
+        --port=*) SERVER_PORT="${arg#*=}" ;;
+        --server-dir=*) SERVER_DIR="${arg#*=}" ;;
+        --pwa-path=*) PWA_PATH="${arg#*=}" ;;
+        --no-kiosk) KIOSK_MODE="false" ;;
+        --log-level=*) LOG_LEVEL="${arg#*=}" ;;
+        --gpu=*) GPU_PREFERENCE="${arg#*=}" ;;
+    esac
+done
+
 # The file holds the CMS key and API credentials.
 chmod 600 "$CONFIG_FILE" 2>/dev/null || true
 
@@ -302,10 +308,10 @@ start_server() {
 # ---------------------------------------------------------------------------
 # GPU Detection & Selection
 # Scans /sys/class/drm for GPUs, ranks discrete > integrated.
-# Override: --gpu=nvidia|intel|amd|auto|/dev/dri/renderDNNN, config.gpu, XIBO_GPU
+# Override: --gpu=nvidia|intel|amd|auto|/dev/dri/renderDNNN, then XIBO_GPU, then config.gpu
 # ---------------------------------------------------------------------------
 detect_and_select_gpu() {
-    local pref="${GPU_PREFERENCE:-${XIBO_GPU:-auto}}"
+    local pref="${GPU_PREFERENCE:-auto}"
     local -a gpu_names=() gpu_vendors=() gpu_render_nodes=() gpu_ranks=() gpu_va_drivers=() gpu_has_display=() gpu_is_virtual=()
     local best_idx=-1 best_rank=-99
 

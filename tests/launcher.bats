@@ -135,8 +135,36 @@ teardown() { harness_teardown; }
     launch
     wait_until 10 browser_up
     [[ "$(stat -c %a "$CONFIG")" == 600 ]]
-    ! grep -q SECRET "$W/log"
+    absent SECRET "$W/log"
     grep -q -- "--proxy-server=" "$W/log"
     grep -qx -- "--proxy-server=http://user:SECRET@proxy" "$W/browser.args"
     grep -qx -- "--mute-audio" "$W/browser.args"
+}
+
+@test "the command line wins over the instance config" {
+    write_config '{"kioskMode": true, "logLevel": "INFO"}' "$XDG_CONFIG_HOME/xiboplayer/chromium-lobby/config.json"
+    local port=$(( PORT + 10000 ))
+    launch --instance=lobby --port=$port --no-kiosk --log-level=DEBUG
+    wait_until 10 browser_up
+    [[ "$(tail -1 "$W/browser.args")" == "http://localhost:$port/player/?logLevel=DEBUG" ]]
+    absent --kiosk "$W/browser.args"
+    grep -qx -- "--user-data-dir=$XDG_DATA_HOME/xiboplayer/chromium-lobby" "$W/browser.args"
+}
+
+@test "the instance config wins over the default config" {
+    write_config '{"width": 1000, "height": 500, "kioskMode": false}'
+    write_config '{"width": 640}' "$XDG_CONFIG_HOME/xiboplayer/chromium-lobby/config.json"
+    launch --instance=lobby
+    wait_until 10 browser_up
+    grep -qx -- "--window-size=640,500" "$W/browser.args"
+}
+
+@test "GPU choice: --gpu, then XIBO_GPU, then the config" {
+    write_config '{"gpu": "from-config"}'
+    # The shipped script without its last line, main "$@".
+    { sed '$d' "$LAUNCHER"; echo 'echo "$GPU_PREFERENCE"'; } > "$W/config-only.sh"
+    gpu() { bash "$W/config-only.sh" "$@" 2>/dev/null; }
+    [[ "$(gpu)" == from-config ]]
+    [[ "$(XIBO_GPU=from-env gpu)" == from-env ]]
+    [[ "$(XIBO_GPU=from-env gpu --gpu=from-cli)" == from-cli ]]
 }

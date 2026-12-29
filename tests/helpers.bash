@@ -97,3 +97,4 @@ wait_until() {
 browser_up() { [[ -s "$W/browser.pid" ]]; }
 alive() { kill -0 "$1" 2>/dev/null; }
 gone() { ! alive "$1"; }
+absent() { ! grep -qF -e "$1" "$2"; }
