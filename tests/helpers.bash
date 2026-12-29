@@ -41,11 +41,16 @@ export function startServer(opts) {
       res.end('PLAYER');
       if (req.url === '/quit') setTimeout(() => process.exit(0), 50);
     });
-    server.on('error', reject);
-    server.listen(opts.port, opts.listenAddress, () => {
-      fs.writeFileSync(`${process.env.W}/server.pid`, String(process.pid));
+    // Like Express 5: a failed listen() also calls the listen callback, before any
+    // other error handler, so the promise resolves. The SDK then keeps node alive.
+    const listening = () => {
+      if (server.listening) fs.writeFileSync(`${process.env.W}/server.pid`, String(process.pid));
+      setInterval(() => {}, 1000);
       resolve({ server, port: opts.port });
-    });
+    };
+    server.once('error', listening);
+    server.on('error', reject);
+    server.listen(opts.port, opts.listenAddress, listening);
   });
 }
 JS

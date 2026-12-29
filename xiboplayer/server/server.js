@@ -110,6 +110,8 @@ Promise.all([
   const displayId = rawConfig?.hardwareKey;
   return startServer({ port: serverPort, listenAddress, pwaPath, appVersion: APP_VERSION, pwaConfig, configFilePath: configPath, dataDir, allowShellCommands, syncSecret, syncGroupId, isLead, displayId });
 }).then(({ server }) => {
+  // Express 5 calls the listen callback after a failure too, so getting here is no proof.
+  if (!server.listening) throw new Error(`cannot listen on port ${serverPort}`);
   watchPage(server);
   if (readyArg) fs.writeFileSync(readyArg.slice('--ready-file='.length), String(process.pid));
 }).catch((err) => {
