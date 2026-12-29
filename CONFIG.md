@@ -143,7 +143,7 @@ The key is passed to the SDK via `playerConfig`. Without it, the player falls ba
 
 ## Media Capture
 
-Webcam and microphone access is auto-approved via Chromium enterprise policies. The kiosk launch script writes `VideoCaptureAllowed`, `AudioCaptureAllowed`, and URL restrictions limiting capture to `localhost` only. No configuration needed.
+Webcam and microphone access is auto-approved for the player page (`http://localhost:<serverPort>`) only. The launch script writes the permission to the player's own browser profile on every start, so other Chromium profiles on the machine are not affected. No configuration needed.
 
 ## Controls
 

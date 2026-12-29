@@ -105,3 +105,26 @@ teardown() { harness_teardown; }
     [[ ! -e "$W/browser.pid" ]]
     grep -q "port $PORT" "$W/log"
 }
+
+@test "the profile allows the player's camera and microphone and keeps existing preferences" {
+    mkdir -p "$PROFILE/Default"
+    echo '{"profile":{"exit_type":"Crashed","exited_cleanly":false,"name":"kept","content_settings":{"exceptions":{"sound":{"kept":1}}}}}' > "$PROFILE/Default/Preferences"
+    launch
+    wait_until 10 browser_up
+    jq -e --arg origin "http://localhost:$PORT,*" '
+        .profile.exit_type == "Normal" and .profile.exited_cleanly == true
+        and .profile.name == "kept" and .profile.content_settings.exceptions.sound.kept == 1
+        and .profile.content_settings.exceptions.media_stream_camera[$origin].setting == 1
+        and .profile.content_settings.exceptions.media_stream_mic[$origin].setting == 1
+        and .profile.content_settings.exceptions.geolocation["*,*"].setting == 1
+        and .download_restrictions == 3
+    ' "$PROFILE/Default/Preferences"
+}
+
+@test "a damaged or unwritable profile does not stop the launcher" {
+    mkdir -p "$PROFILE/Default/Preferences.new"
+    echo '{"profile":' > "$PROFILE/Default/Preferences"
+    launch
+    wait_until 10 browser_up
+    grep -q "WARNING: could not write" "$W/log"
+}

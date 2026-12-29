@@ -600,6 +600,39 @@ build_chromium_args() {
 }
 
 # ---------------------------------------------------------------------------
+# Browser profile preferences
+# Merged into the profile on every start. Managed policies are no option: Chromium
+# reads them only from /etc, where they need root and apply to every browser and
+# user on the machine.
+# ---------------------------------------------------------------------------
+prepare_profile() {
+    local prefs="$DATA_DIR/Default/Preferences" current='{}'
+    mkdir -p "$DATA_DIR/Default" || return 1
+    if jq -e 'type == "object"' "$prefs" &>/dev/null; then
+        current=$(<"$prefs")
+    fi
+    # exit_type/exited_cleanly: no "didn't shut down correctly" prompt after a power cut
+    # content settings: 1 = allow, 2 = block; download_restrictions: 3 = block all
+    jq -c --arg player "http://localhost:${SERVER_PORT},*" '. * {
+        profile: {
+            exit_type: "Normal",
+            exited_cleanly: true,
+            default_content_setting_values: {notifications: 2},
+            content_settings: {exceptions: {
+                geolocation: {"*,*": {setting: 1}},
+                media_stream_camera: {($player): {setting: 1}},
+                media_stream_mic: {($player): {setting: 1}}
+            }}
+        },
+        download_restrictions: 3,
+        translate: {enabled: false},
+        credentials_enable_service: false,
+        autofill: {profile_enabled: false, credit_card_enabled: false},
+        search: {suggest_enabled: false}
+    }' <<< "$current" > "$prefs.new" && mv "$prefs.new" "$prefs"
+}
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 main() {
@@ -646,52 +679,7 @@ main() {
     fi
     echo "[xiboplayer]   Binary:  $browser_bin" >&2
 
-    # Create kiosk policies — write to both profile and system paths.
-    # Chromium reads policies from /etc/chromium/policies/managed/ (system)
-    # and $DATA_DIR/policies/managed/ (profile). Some versions only check one.
-    mkdir -p "$DATA_DIR/policies/managed" 2>/dev/null || true
-    for policy_dir in "$DATA_DIR/policies/managed" "/etc/chromium/policies/managed"; do
-        mkdir -p "$policy_dir" 2>/dev/null || true
-        cat > "$policy_dir/kiosk.json" 2>/dev/null << POLICY || true
-{
-  "TranslateEnabled": false,
-  "AutoFillEnabled": false,
-  "PasswordManagerEnabled": false,
-  "SearchSuggestEnabled": false,
-  "MetricsReportingEnabled": false,
-  "SpellCheckServiceEnabled": false,
-  "DownloadRestrictions": 3,
-  "DefaultGeolocationSetting": 1,
-  "DefaultNotificationsSetting": 2,
-  "CredentialProviderPromoEnabled": false,
-  "VideoCaptureAllowed": true,
-  "AudioCaptureAllowed": true,
-  "VideoCaptureAllowedUrls": ["http://localhost:${SERVER_PORT}"],
-  "AudioCaptureAllowedUrls": ["http://localhost:${SERVER_PORT}"],
-  "ScreenCaptureAllowed": true,
-  "ScreenCaptureAllowedByOrigins": ["http://localhost:${SERVER_PORT}"],
-  "TabCaptureAllowedByOrigins": ["http://localhost:${SERVER_PORT}"],
-  "RestoreOnStartup": 4,
-  "RestoreOnStartupURLs": []
-}
-POLICY
-    done
-
-    # Suppress "Chrome didn't shut down correctly" restore dialog.
-    # Flags (--disable-session-crashed-bubble, --noerrdialogs) don't reliably
-    # suppress the infobar. Patching the Preferences file on every launch does.
-    local prefs_file="$DATA_DIR/Default/Preferences"
-    if [[ -f "$prefs_file" ]]; then
-        # Use sed to patch exit_type and exited_cleanly in-place
-        sed -i 's/"exit_type":"[^"]*"/"exit_type":"Normal"/g; s/"exited_cleanly":false/"exited_cleanly":true/g' "$prefs_file"
-    else
-        # First run — create Preferences with geolocation auto-allowed
-        mkdir -p "$DATA_DIR/Default"
-        cat > "$prefs_file" << 'PREFS'
-{
-  "profile": {"exit_type": "Normal", "exited_cleanly": true, "content_settings": {"exceptions": {"geolocation": {"*,*": {"setting": 1}}}}}}
-PREFS
-    fi
+    prepare_profile || echo "[xiboplayer] WARNING: could not write the browser preferences." >&2
 
     # Export Google Geolocation API key for the SDK (if configured)
     if [[ -n "${GOOGLE_GEO_API_KEY:-}" ]]; then
