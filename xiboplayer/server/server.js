@@ -10,7 +10,9 @@
  * Installed by xiboplayer-chromium RPM/DEB at /usr/libexec/xiboplayer-chromium/server/
  *
  * Usage:
- *   node server.js [--port=8766] [--pwa-path=/path/to/pwa/dist]
+ *   node server.js [--port=8766] [--pwa-path=/path/to/pwa/dist] [--ready-file=/path]
+ *
+ * --ready-file: written with our PID once we are listening.
  */
 
 const fs = require('fs');
@@ -23,6 +25,7 @@ const APP_VERSION = '0.2.0';
 const args = process.argv.slice(2);
 const portArg = args.find(a => a.startsWith('--port='));
 const pwaArg = args.find(a => a.startsWith('--pwa-path='));
+const readyArg = args.find(a => a.startsWith('--ready-file='));
 const instanceArg = args.find(a => a.startsWith('--instance='));
 const instanceName = instanceArg ? instanceArg.split('=')[1] : '';
 const instanceDir = instanceName ? `chromium-${instanceName}` : 'chromium';
@@ -108,6 +111,7 @@ Promise.all([
   return startServer({ port: serverPort, listenAddress, pwaPath, appVersion: APP_VERSION, pwaConfig, configFilePath: configPath, dataDir, allowShellCommands, syncSecret, syncGroupId, isLead, displayId });
 }).then(({ server }) => {
   watchPage(server);
+  if (readyArg) fs.writeFileSync(readyArg.slice('--ready-file='.length), String(process.pid));
 }).catch((err) => {
   console.error('[Server] Failed to start:', err.message);
   process.exit(1);

@@ -16,7 +16,7 @@ set -euo pipefail
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/chromium"
 CONFIG_FILE="${CONFIG_DIR}/config.json"
 LOCK_FILE="/tmp/xiboplayer-kiosk.lock"
-SERVER_PID_FILE="/tmp/xiboplayer-server.pid"
+SERVER_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium.ready"
 
 # Installed paths (RPM/DEB layout)
 SERVER_DIR="/usr/libexec/xiboplayer-chromium/server"
@@ -101,7 +101,7 @@ if [[ -n "$INSTANCE" ]]; then
     CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/chromium-${INSTANCE}"
     CONFIG_FILE="${CONFIG_DIR}/config.json"
     LOCK_FILE="/tmp/xiboplayer-kiosk-${INSTANCE}.lock"
-    SERVER_PID_FILE="/tmp/xiboplayer-server-${INSTANCE}.pid"
+    SERVER_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium-${INSTANCE}.ready"
     # Re-read config from the instance-specific path
     if [[ -f "$CONFIG_FILE" ]]; then
         load_config "$CONFIG_FILE"
@@ -160,7 +160,7 @@ cleanup() {
     # total here must stay below TimeoutStopSec in the unit.
     stop_child "$BROWSER_PID" "browser" 10
     stop_child "$SRV_PID" "local server" 2
-    rm -f "$SERVER_PID_FILE" "$LOCK_FILE"
+    rm -f "$SERVER_READY_FILE" "$LOCK_FILE"
     [[ -n "$UNCLUTTER_PID" ]] && kill "$UNCLUTTER_PID" 2>/dev/null
     restore_screen_blanking
     exit "$exit_code"
@@ -267,26 +267,26 @@ start_server() {
         exit 1
     fi
 
-    local server_args=(--port="$SERVER_PORT")
+    local server_args=(--port="$SERVER_PORT" --ready-file="$SERVER_READY_FILE")
     [[ -n "${PWA_PATH:-}" ]] && server_args+=(--pwa-path="$PWA_PATH")
     [[ -n "${INSTANCE:-}" ]] && server_args+=(--instance="$INSTANCE")
 
     echo "[xiboplayer] Starting local server on port $SERVER_PORT..." >&2
+    rm -f "$SERVER_READY_FILE"
     node "$SERVER_DIR/server.js" "${server_args[@]}" &
     SRV_PID=$!
-    echo "$SRV_PID" > "$SERVER_PID_FILE"
 
-    # Wait for server to be ready (up to 10 seconds)
+    # Wait for our own server to say that it is listening (up to 10 seconds). Asking
+    # the port would not do: any other program that holds it answers just as well.
     local retries=0
     while (( retries < 50 )); do
-        if curl -s -o /dev/null "http://localhost:${SERVER_PORT}/" 2>/dev/null; then
+        if ! kill -0 "$SRV_PID" 2>/dev/null; then
+            echo "[xiboplayer] ERROR: Server process died. Is port $SERVER_PORT already in use?" >&2
+            return 1
+        fi
+        if [[ -s "$SERVER_READY_FILE" ]]; then
             echo "[xiboplayer] Server ready (PID $SRV_PID)." >&2
             return 0
-        fi
-        # Check if server process died
-        if ! kill -0 "$SRV_PID" 2>/dev/null; then
-            echo "[xiboplayer] ERROR: Server process died." >&2
-            return 1
         fi
         sleep 0.2
         retries=$((retries + 1))

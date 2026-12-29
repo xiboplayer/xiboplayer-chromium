@@ -90,3 +90,18 @@ teardown() { harness_teardown; }
     [[ "$rc" -eq 1 ]]
     grep -q "No display server" "$W/log"
 }
+
+@test "a port taken by another program is an error, not a ready server" {
+    node -e "require('http').createServer((q, r) => r.end('OTHER')).listen($PORT, 'localhost', () => console.log('up'))" > "$W/other.log" 3>&- &
+    local other=$!
+    wait_until 5 test -s "$W/other.log"
+    launch
+    local rc=0
+    wait_until 6 gone "$LAUNCHER_PID" || rc=99
+    kill "$other"
+    [[ "$rc" -eq 0 ]]
+    wait "$LAUNCHER_PID" || rc=$?
+    [[ "$rc" -eq 1 ]]
+    [[ ! -e "$W/browser.pid" ]]
+    grep -q "port $PORT" "$W/log"
+}
