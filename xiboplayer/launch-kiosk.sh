@@ -719,9 +719,15 @@ PREFS
     "$browser_bin" "${BROWSER_ARGS[@]}" &
     BROWSER_PID=$!
 
+    # The browser and the server are useless without each other, so when either one
+    # ends, end the other (cleanup) and let systemd start both again.
     local rc=0
-    wait "$BROWSER_PID" || rc=$?
-    echo "[xiboplayer] Browser exited (status $rc)." >&2
+    kill -0 "$SRV_PID" 2>/dev/null && wait -n "$BROWSER_PID" "$SRV_PID" || rc=$?
+    if kill -0 "$BROWSER_PID" 2>/dev/null; then
+        echo "[xiboplayer] Local server exited (status $rc), closing the browser." >&2
+    else
+        echo "[xiboplayer] Browser exited (status $rc)." >&2
+    fi
     exit "$rc"
 }
 

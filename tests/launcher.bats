@@ -32,3 +32,23 @@ teardown() { harness_teardown; }
     [[ "$rc" -eq 139 ]]
     gone "$(cat "$W/server.pid")"
 }
+
+@test "the launcher ends when the local server dies" {
+    launch
+    wait_until 10 browser_up
+    local rc=0
+    kill -KILL "$(cat "$W/server.pid")"
+    wait_until 6 gone "$LAUNCHER_PID"
+    wait "$LAUNCHER_PID" || rc=$?
+    [[ "$rc" -eq 137 ]]
+    gone "$(cat "$W/browser.pid")"
+}
+
+@test "a quit request to the server closes the browser too" {
+    launch
+    wait_until 10 browser_up
+    curl -s -o /dev/null -X POST "http://localhost:$PORT/quit"
+    wait_until 6 gone "$LAUNCHER_PID"
+    wait "$LAUNCHER_PID"
+    gone "$(cat "$W/browser.pid")"
+}
