@@ -10,7 +10,7 @@ harness_setup() {
     export W
     export HOME="$W/home" XDG_CONFIG_HOME="$W/cfg" XDG_DATA_HOME="$W/data" XDG_RUNTIME_DIR="$W/run"
     export DISPLAY=:99
-    unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS XIBO_GPU LOG_LEVEL XIBOPLAYER_DEBUG_PORT
+    unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS XIBO_GPU LOG_LEVEL XIBOPLAYER_DEBUG_PORT NODE_TLS_REJECT_UNAUTHORIZED
     mkdir -p "$HOME" "$W/bin" "$W/run" "$W/pwa" "$W/srv/node_modules/@xiboplayer/proxy" "$W/srv/node_modules/@xiboplayer/utils"
 
     # Desktop tools only record that they were called.
@@ -35,6 +35,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 export function migrateContentCache() {}
 export function startServer(opts) {
+  if (opts.relaxSslCerts ?? true) process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'; // as SDK 0.7.23
   fs.writeFileSync(`${process.env.W}/server.opts`, JSON.stringify(opts));
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {

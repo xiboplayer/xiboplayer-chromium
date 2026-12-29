@@ -113,6 +113,11 @@ Promise.all([
 }).then(({ server }) => {
   // Express 5 calls the listen callback after a failure too, so getting here is no proof.
   if (!server.listening) throw new Error(`cannot listen on port ${serverPort}`);
+  // The SDK decides this, so report what is in force rather than what config.json says.
+  if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+    const despite = rawConfig?.relaxSslCerts === false ? ' (although "relaxSslCerts" is false)' : '';
+    console.warn(`[Server] WARNING: TLS certificate checks are off for the connection to the CMS${despite}`);
+  }
   watchPage(server);
   if (readyArg) fs.writeFileSync(readyArg.slice('--ready-file='.length), String(process.pid));
 }).catch((err) => {

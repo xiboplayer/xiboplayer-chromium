@@ -329,3 +329,10 @@ identity_kept() { [[ -e "$PROFILE/Default/Local Storage/key" && -e "$PROFILE/Def
     [[ ! -e "$XDG_CONFIG_HOME/xiboplayer/chromium-lobby/config.json" ]]
     [[ ! -e "$PROFILE-lobby/Default/Local Storage" ]]
 }
+
+@test "the log warns once when certificates are not checked" {
+    write_config '{"relaxSslCerts": false}'
+    launch
+    wait_until 10 browser_up
+    [[ "$(grep -c "WARNING: TLS certificate checks are off" "$W/log")" == 1 ]]
+}
