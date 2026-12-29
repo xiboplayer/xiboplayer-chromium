@@ -37,7 +37,9 @@ then launches Chromium in kiosk mode. Only the CMS base URL is needed.
 %build
 # Install Node.js server dependencies (fetches @xiboplayer/proxy + @xiboplayer/pwa)
 cd server
-npm install --production --no-optional 2>&1
+# Not "npm ci": a release bumps @xiboplayer/* in package.json before those versions
+# exist on npm, so the lock cannot have them yet. Everything else stays pinned.
+npm install --omit=dev --omit=optional 2>&1
 cd ..
 
 %install

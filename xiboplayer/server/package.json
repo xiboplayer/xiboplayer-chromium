@@ -6,6 +6,7 @@
   "license": "AGPL-3.0-or-later",
   "dependencies": {
     "@xiboplayer/proxy": "0.7.23",
-    "@xiboplayer/pwa": "0.7.23"
+    "@xiboplayer/pwa": "0.7.23",
+    "@xiboplayer/utils": "0.7.23"
   }
 }

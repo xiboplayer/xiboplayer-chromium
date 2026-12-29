@@ -42,9 +42,12 @@ echo "==> Installing server dependencies..."
 mkdir -p "$PKGDIR/usr/libexec/${PKG_NAME}/server"
 SERVER_DEST="$PKGDIR/usr/libexec/${PKG_NAME}/server"
 install -m755 "$SCRIPT_DIR/xiboplayer/server/server.js" "$SERVER_DEST/"
-cp "$SCRIPT_DIR/xiboplayer/server/package.json" "$SERVER_DEST/"
+cp "$SCRIPT_DIR/xiboplayer/server/package.json" "$SCRIPT_DIR/xiboplayer/server/package-lock.json" "$SERVER_DEST/"
 cd "$SERVER_DEST"
-npm install --production --no-optional 2>&1
+# Not "npm ci": a release bumps @xiboplayer/* in package.json before those versions
+# exist on npm, so the lock cannot have them yet. Everything else stays pinned.
+npm install --omit=dev --omit=optional 2>&1
+rm package-lock.json
 cd "$SCRIPT_DIR"
 
 echo "==> Installing scripts and config..."
@@ -104,7 +107,7 @@ populate_chromium_source() {
     cp "$SCRIPT_DIR/xiboplayer/xiboplayer-chromium.desktop" "$orig_dir/"
     cp "$SCRIPT_DIR/xiboplayer/xiboplayer.png" "$orig_dir/"
     cp "$SCRIPT_DIR/xiboplayer/server/server.js" "$orig_dir/server/"
-    cp "$SCRIPT_DIR/xiboplayer/server/package.json" "$orig_dir/server/"
+    cp "$SCRIPT_DIR/xiboplayer/server/package.json" "$SCRIPT_DIR/xiboplayer/server/package-lock.json" "$orig_dir/server/"
     cp "$SCRIPT_DIR/CONFIG.md" "$orig_dir/"
     cp "$SCRIPT_DIR/README.md" "$orig_dir/"
 }

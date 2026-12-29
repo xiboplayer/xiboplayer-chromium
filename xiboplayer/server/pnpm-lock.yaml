@@ -14,6 +14,9 @@ importers:
       '@xiboplayer/pwa':
         specifier: 0.7.23
         version: 0.7.23
+      '@xiboplayer/utils':
+        specifier: 0.7.23
+        version: 0.7.23
 
 packages:
 
@@ -108,6 +111,12 @@ packages:
 
   '@xiboplayer/crypto@0.7.23':
     resolution: {integrity: sha512-fIobn+SgkMBRvPb3K9qEQNRKpmjTTHctXx0aYFER69cdyHsXMUX2uEoMw7i2yvf0ok5td3lfxeLCFUtTT3N72g==}
+
+  '@xiboplayer/datasource@0.7.23':
+    resolution: {integrity: sha512-upC37jpuhPh1v2xkcbCHXvK9iesH1tTj569A58qk++4UfeQWsdvwb+3+/1gx8MOcKPrEB+PA/uhWFrCilPfQbA==}
+
+  '@xiboplayer/expr@0.7.23':
+    resolution: {integrity: sha512-co/qOfcAiAAuTzB4/FUOxfPNtKB12d9O7H526qps2QEtCo2azAAkI8XFsvehDGfgvkmG59k7jHw2GXiydavFXQ==}
 
   '@xiboplayer/proxy@0.7.23':
     resolution: {integrity: sha512-64KHacTXtV6kslAMBrbCKM9/iRyjTd6D17yrk1pAE+GgyAfrYFf5aGj6LUz0mYYTlbYyNNp3pmLKNKkDCRvG4w==}
@@ -261,6 +270,9 @@ packages:
 
   function-bind@1.1.2:
     resolution: {integrity: sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==}
+
+  fzstd@0.1.1:
+    resolution: {integrity: sha512-dkuVSOKKwh3eas5VkJy1AW1vFpet8TA/fGmVA5krThl8YcOVE/8ZIoEA1+U1vEn5ckxxhLirSdY837azmbaNHA==}
 
   get-intrinsic@1.3.0:
     resolution: {integrity: sha512-9fSjSaos/fRIVIp+xSJlE6lfwhES7LNtKaCBIamHsjr2na1BiABJPo0mOjjz8GJDURarmCPGqaiVg5mfjb98CQ==}
@@ -528,6 +540,14 @@ snapshots:
 
   '@xiboplayer/crypto@0.7.23': {}
 
+  '@xiboplayer/datasource@0.7.23':
+    dependencies:
+      '@xiboplayer/utils': 0.7.23
+
+  '@xiboplayer/expr@0.7.23':
+    dependencies:
+      fzstd: 0.1.1
+
   '@xiboplayer/proxy@0.7.23':
     dependencies:
       '@xiboplayer/utils': 0.7.23
@@ -545,6 +565,8 @@ snapshots:
       '@xiboplayer/cache': 0.7.23
       '@xiboplayer/core': 0.7.23(@xiboplayer/cache@0.7.23)(@xiboplayer/renderer@0.7.23)(@xiboplayer/schedule@0.7.23)(@xiboplayer/xmds@0.7.23)
       '@xiboplayer/crypto': 0.7.23
+      '@xiboplayer/datasource': 0.7.23
+      '@xiboplayer/expr': 0.7.23
       '@xiboplayer/renderer': 0.7.23
       '@xiboplayer/schedule': 0.7.23
       '@xiboplayer/settings': 0.7.23
@@ -559,6 +581,7 @@ snapshots:
   '@xiboplayer/renderer@0.7.23':
     dependencies:
       '@xiboplayer/cache': 0.7.23
+      '@xiboplayer/expr': 0.7.23
       '@xiboplayer/schedule': 0.7.23
       '@xiboplayer/utils': 0.7.23
       pdfjs-dist: 5.6.205
@@ -734,6 +757,8 @@ snapshots:
   fresh@2.0.0: {}
 
   function-bind@1.1.2: {}
+
+  fzstd@0.1.1: {}
 
   get-intrinsic@1.3.0:
     dependencies:

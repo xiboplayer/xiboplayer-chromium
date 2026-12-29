@@ -35,3 +35,18 @@ SH
 @test "RPM: an upgrade restarts the running players" {
     grep -qF '%systemd_user_postun_with_restart %{name}.service' "$REPO/xiboplayer-chromium.spec"
 }
+
+@test "the lock file covers the server's dependencies and both builds use it" {
+    local server="$REPO/xiboplayer/server"
+    # Names only: a release bumps the @xiboplayer versions before it can update the lock.
+    [[ "$(jq -c '.dependencies | keys' "$server/package.json")" == "$(jq -c '.packages[""].dependencies | keys' "$server/package-lock.json")" ]]
+    grep -q "server/package-lock.json" "$REPO/build-rpm.sh"
+    grep -q "server/package-lock.json" "$REPO/build-deb.sh"
+}
+
+@test "server.js only imports packages that package.json lists" {
+    local name
+    for name in $(grep -oE "import\('@xiboplayer/[a-z]+" "$REPO/xiboplayer/server/server.js" | cut -d"'" -f2); do
+        jq -e --arg name "$name" '.dependencies[$name]' "$REPO/xiboplayer/server/package.json"
+    done
+}
