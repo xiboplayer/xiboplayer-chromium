@@ -564,10 +564,8 @@ build_chromium_args() {
     # XDG-compliant profile directory (instance-aware)
     BROWSER_ARGS+=(--user-data-dir="$DATA_DIR")
 
-    # Accept invalid SSL certificates for media/stream URLs (default: true)
-    # Self-signed certs on media streams are common in signage deployments.
-    # Set "relaxSslCerts": false in config.json to enforce strict SSL.
-    if [[ "${RELAX_SSL_CERTS:-true}" == "true" ]]; then
+    # Accept invalid SSL certificates only if config.json says "relaxSslCerts": true
+    if [[ "${RELAX_SSL_CERTS:-false}" == "true" ]]; then
         BROWSER_ARGS+=(--ignore-certificate-errors --test-type)
         echo "[xiboplayer]   SSL:     relaxed (--ignore-certificate-errors)" >&2
     fi

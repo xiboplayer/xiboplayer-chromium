@@ -41,6 +41,9 @@ cp config.json.example ~/.config/xiboplayer/chromium/config.json
   // CMS transport: "auto" (default) or "xmds" (force SOAP for unpatched Xibo CMS)
   "transport": "auto",
 
+  // Accept invalid TLS certificates (default: false)
+  "relaxSslCerts": false,
+
   // Google Geolocation API key (optional, improves location accuracy)
   "googleGeoApiKey": "",
 
@@ -88,6 +91,15 @@ labwc, sway and other wlroots compositors have no such setting: blanking is done
 | `"xmds"` | Force SOAP/XMDS transport — use this for unpatched Xibo CMS without REST API |
 
 Omitting `transport` or setting it to any value other than `"xmds"` uses auto-detection.
+
+## TLS Certificates
+
+Certificates are checked, both by the browser and by the local server that talks to the CMS. If your CMS uses a self-signed or private certificate, either:
+
+- make the server trust it: set `NODE_EXTRA_CA_CERTS=/path/to/ca.pem` in the environment of the service, and add the CA to the browser's certificate store; or
+- set `"relaxSslCerts": true`, which turns off **all** certificate checking. Use it only on a network you trust.
+
+With `--instance`, set the key in the config file of that instance. The local server reads only that file, while the browser also takes the key from the default `chromium/config.json`, so setting it only there relaxes the browser but not the connection to the CMS.
 
 ## GPU Selection
 

@@ -330,9 +330,21 @@ identity_kept() { [[ -e "$PROFILE/Default/Local Storage/key" && -e "$PROFILE/Def
     [[ ! -e "$PROFILE-lobby/Default/Local Storage" ]]
 }
 
-@test "the log warns once when certificates are not checked" {
-    write_config '{"relaxSslCerts": false}'
-    launch
-    wait_until 10 browser_up
-    [[ "$(grep -c "WARNING: TLS certificate checks are off" "$W/log")" == 1 ]]
+@test "certificates are checked unless relaxSslCerts is true" {
+    local value expected
+    for value in absent false true; do
+        case "$value" in
+            absent) write_config '{}' ;;
+            *) write_config "{\"relaxSslCerts\": $value}" ;;
+        esac
+        [[ "$value" == true ]] && expected=true || expected=false
+        launch
+        wait_until 10 browser_up
+        [[ "$(jq .relaxSslCerts "$W/server.opts")" == "$expected" ]]
+        [[ "$(grep -cx -- --ignore-certificate-errors "$W/browser.args")" == "$([[ $expected == true ]] && echo 1 || echo 0)" ]]
+        # The log warns, once, when they are not checked.
+        [[ "$(grep -c "WARNING: TLS certificate checks are off" "$W/log")" == "$([[ $expected == true ]] && echo 1 || echo 0)" ]]
+        kill -TERM "$LAUNCHER_PID"
+        wait_until 6 gone "$LAUNCHER_PID"
+    done
 }

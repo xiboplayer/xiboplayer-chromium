@@ -109,7 +109,9 @@ Promise.all([
   const syncGroupId = rawConfig?.sync?.syncGroupId;
   const isLead = rawConfig?.sync?.isLead;
   const displayId = rawConfig?.hardwareKey;
-  return startServer({ port: serverPort, listenAddress, pwaPath, appVersion: APP_VERSION, pwaConfig, configFilePath: configPath, dataDir, allowShellCommands, syncSecret, syncGroupId, isLead, displayId });
+  // The SDK relaxes certificate checking unless told otherwise, so always pass it.
+  const relaxSslCerts = rawConfig?.relaxSslCerts === true;
+  return startServer({ port: serverPort, listenAddress, pwaPath, appVersion: APP_VERSION, pwaConfig, configFilePath: configPath, dataDir, allowShellCommands, relaxSslCerts, syncSecret, syncGroupId, isLead, displayId });
 }).then(({ server }) => {
   // Express 5 calls the listen callback after a failure too, so getting here is no proof.
   if (!server.listening) throw new Error(`cannot listen on port ${serverPort}`);
