@@ -205,3 +205,26 @@ SH
     grep -q "^kwriteconfig6 .*TurnOffDisplayWhenIdle --type bool false" "$W/tools.log"
     grep -q "^kwriteconfig6 .*Autolock --type bool false" "$W/tools.log"
 }
+
+@test "a second start fails while the first one runs, and works after a hard kill" {
+    launch
+    wait_until 10 browser_up
+    local first="$LAUNCHER_PID" rc=0
+    "$LAUNCHER" --server-dir="$W/srv" > "$W/log2" 2>&1 3>&- || rc=$?
+    [[ "$rc" -eq 1 ]]
+    grep -q "Already running" "$W/log2"
+    alive "$first"
+
+    # Everything is killed at once, as systemd does: nothing cleans up.
+    kill -KILL "$first" "$(cat "$W/browser.pid")" "$(cat "$W/server.pid")"
+    wait_until 3 gone "$first"
+    launch
+    wait_until 10 browser_up
+}
+
+@test "a leftover lock file does not stop the launcher" {
+    # The PID in it belongs to an unrelated process.
+    echo $$ > "$XDG_RUNTIME_DIR/xiboplayer-chromium.lock"
+    launch
+    wait_until 10 browser_up
+}

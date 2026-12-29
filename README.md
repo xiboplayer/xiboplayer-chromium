@@ -183,7 +183,7 @@ Each instance uses isolated paths:
 |---|---|---|
 | **Config** | `~/.config/xiboplayer/chromium/` | `~/.config/xiboplayer/chromium-lobby/` |
 | **Browser data** | `~/.local/share/xiboplayer/chromium/` | `~/.local/share/xiboplayer/chromium-lobby/` |
-| **Lock file** | `/tmp/xiboplayer-kiosk.lock` | `/tmp/xiboplayer-kiosk-lobby.lock` |
+| **Lock file** | `$XDG_RUNTIME_DIR/xiboplayer-chromium.lock` | `$XDG_RUNTIME_DIR/xiboplayer-chromium-lobby.lock` |
 
 ### Setup
 

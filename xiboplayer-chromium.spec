@@ -17,6 +17,7 @@ Requires:       (chromium or google-chrome-stable)
 Requires:       nodejs >= 18
 Requires:       jq
 Requires:       curl
+Requires:       /usr/bin/flock
 Requires:       systemd
 Recommends:     xdotool
 Recommends:     xset

@@ -15,7 +15,7 @@ set -euo pipefail
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/chromium"
 CONFIG_FILE="${CONFIG_DIR}/config.json"
-LOCK_FILE="/tmp/xiboplayer-kiosk.lock"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium.lock"
 SERVER_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium.ready"
 
 # Installed paths (RPM/DEB layout)
@@ -93,7 +93,7 @@ done
 if [[ -n "$INSTANCE" ]]; then
     CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/chromium-${INSTANCE}"
     CONFIG_FILE="${CONFIG_DIR}/config.json"
-    LOCK_FILE="/tmp/xiboplayer-kiosk-${INSTANCE}.lock"
+    LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium-${INSTANCE}.lock"
     SERVER_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium-${INSTANCE}.ready"
     # Re-read config from the instance-specific path
     if [[ -f "$CONFIG_FILE" ]]; then
@@ -170,24 +170,21 @@ cleanup() {
     # total here must stay below TimeoutStopSec in the unit.
     stop_child "$BROWSER_PID" "browser" 10
     stop_child "$SRV_PID" "local server" 2
-    rm -f "$SERVER_READY_FILE" "$LOCK_FILE"
+    rm -f "$SERVER_READY_FILE"
     [[ -n "$UNCLUTTER_PID" ]] && kill "$UNCLUTTER_PID" 2>/dev/null
     [[ -n "$INHIBIT_PID" ]] && kill "$INHIBIT_PID" 2>/dev/null
     [[ "$PREVENT_SLEEP" == "true" ]] && restore_screen_blanking
     exit "$exit_code"
 }
 
-if [[ -f "$LOCK_FILE" ]]; then
-    OLD_PID=$(cat "$LOCK_FILE" 2>/dev/null || echo "")
-    if [[ -n "$OLD_PID" ]] && kill -0 "$OLD_PID" 2>/dev/null; then
-        echo "[xiboplayer] Already running (PID $OLD_PID). Exiting." >&2
-        exit 1
-    fi
-    echo "[xiboplayer] Stale lock file found, removing." >&2
-    rm -f "$LOCK_FILE"
+# The kernel releases the lock however this process ends. The file itself stays: removing
+# it would let two starts lock two different files. Children must not inherit it (9>&-).
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    echo "[xiboplayer] Already running ($LOCK_FILE is locked). Exiting." >&2
+    exit 1
 fi
 
-echo $$ > "$LOCK_FILE"
 trap cleanup EXIT
 # A requested stop is a clean exit.
 trap 'exit 0' INT TERM HUP
@@ -199,7 +196,7 @@ disable_screen_blanking() {
     # Works on any desktop that respects logind, and ends with this process.
     if command -v systemd-inhibit &>/dev/null; then
         systemd-inhibit --what=idle --who=xiboplayer --why="Digital signage" \
-            tail --pid=$$ -f /dev/null &
+            tail --pid=$$ -f /dev/null 9>&- &
         INHIBIT_PID=$!
     fi
 
@@ -301,7 +298,7 @@ start_server() {
 
     echo "[xiboplayer] Starting local server on port $SERVER_PORT..." >&2
     rm -f "$SERVER_READY_FILE"
-    node "$SERVER_DIR/server.js" "${server_args[@]}" &
+    node "$SERVER_DIR/server.js" "${server_args[@]}" 9>&- &
     SRV_PID=$!
 
     # Wait for our own server to say that it is listening (up to 10 seconds). Asking
@@ -696,7 +693,7 @@ main() {
     # Hide mouse cursor (if configured)
     if [[ "$HIDE_MOUSE_CURSOR" == "true" ]]; then
         if command -v unclutter &>/dev/null; then
-            unclutter --timeout 1 --jitter 2 --hide-on-touch &
+            unclutter --timeout 1 --jitter 2 --hide-on-touch 9>&- &
             UNCLUTTER_PID=$!
             echo "[xiboplayer] Mouse cursor hidden (unclutter, PID $UNCLUTTER_PID)." >&2
         else
@@ -736,7 +733,7 @@ main() {
 
     # In the background, because bash runs a trap only once the foreground command
     # has ended: a browser in the foreground would hold up every stop request.
-    "$browser_bin" "${BROWSER_ARGS[@]}" &
+    "$browser_bin" "${BROWSER_ARGS[@]}" 9>&- &
     BROWSER_PID=$!
 
     # The browser and the server are useless without each other, so when either one
