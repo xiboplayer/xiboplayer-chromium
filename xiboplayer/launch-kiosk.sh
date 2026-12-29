@@ -590,11 +590,8 @@ build_chromium_args() {
     # the launcher log captures it. Without this chromium only writes
     # renderer output to its own /tmp/chrome_debug.log — we'd be blind to
     # XMR / REST / screenshot activity from the PWA.
-    # --v=1 promotes info-level messages; bump to --v=2 for more verbose.
-    BROWSER_ARGS+=(
-        --enable-logging=stderr
-        --v=1
-    )
+    # No --v=1: it adds nothing from the page, only thousands of Chromium's own lines.
+    BROWSER_ARGS+=(--enable-logging=stderr)
 
     # Optional remote debugging port for monitoring (FPS, memory, tracing).
     # NOT enabled by default — set XIBOPLAYER_DEBUG_PORT=9222 to activate.

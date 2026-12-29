@@ -236,3 +236,10 @@ SH
     launch
     wait_until 10 browser_up
 }
+
+@test "the browser logs the page console without Chromium's verbose log" {
+    launch
+    wait_until 10 browser_up
+    grep -qx -- "--enable-logging=stderr" "$W/browser.args"
+    absent "--v=" "$W/browser.args"
+}
