@@ -59,8 +59,16 @@ cfg_read() {
     [[ -n "$val" ]] && printf -v "$varname" '%s' "$val" || true
 }
 
+# Called only for a file that exists: a missing one is a first start or a reset, and
+# then an old copy must not come back.
 load_config() {
     local file="$1"
+    # The server keeps the last good content in config.json.bak and restores it too, but
+    # only later. Put it back here, for this script and for whatever reads the file next.
+    if ! is_json_object "$file" && is_json_object "$file.bak"; then
+        echo "[xiboplayer] WARNING: $file is damaged. Restoring its last good copy." >&2
+        cp "$file.bak" "$file" || file="$file.bak"
+    fi
     cfg_read BROWSER            browser            "$file"
     cfg_read EXTRA_BROWSER_FLAGS extraBrowserFlags  "$file"
     cfg_read SERVER_PORT        serverPort         "$file"

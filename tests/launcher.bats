@@ -294,3 +294,38 @@ identity_kept() { [[ -e "$PROFILE/Default/Local Storage/key" && -e "$PROFILE/Def
     grep -q "Already running" "$W/log2"
     identity_kept
 }
+
+@test "a damaged config.json is replaced by its last good copy" {
+    make_identity
+    cp "$CONFIG" "$CONFIG.bak"
+    printf '{"cmsUrl": "https://cm' > "$CONFIG"
+    launch
+    wait_until 10 browser_up
+    # Browser, port and CMS all come from the copy.
+    [[ "$(tail -1 "$W/browser.args")" == "http://localhost:$PORT/player/" ]]
+    [[ "$(jq -r .pwaConfig.cmsUrl "$W/server.opts")" == https://cms.invalid ]]
+    [[ "$(jq -r .cmsUrl "$CONFIG")" == https://cms.invalid ]]
+    [[ "$(stat -c %a "$CONFIG")" == 600 ]]
+    identity_kept
+}
+
+@test "the browser data stays when neither config.json nor its copy can be read" {
+    make_identity
+    echo '{"cmsUrl"' > "$CONFIG"
+    : > "$CONFIG.bak"
+    launch
+    wait_until 10 grep -q "Starting local server" "$W/log"
+    identity_kept
+    grep -q "damaged" "$W/log"
+}
+
+@test "a missing config.json is a reset: the old copy is not used" {
+    make_identity
+    mkdir -p "$XDG_CONFIG_HOME/xiboplayer/chromium-lobby"
+    mv "$PROFILE" "$PROFILE-lobby"
+    mv "$CONFIG" "$XDG_CONFIG_HOME/xiboplayer/chromium-lobby/config.json.bak"
+    launch --instance=lobby --port=$PORT
+    wait_until 10 grep -q "Starting local server" "$W/log"
+    [[ ! -e "$XDG_CONFIG_HOME/xiboplayer/chromium-lobby/config.json" ]]
+    [[ ! -e "$PROFILE-lobby/Default/Local Storage" ]]
+}
