@@ -22,7 +22,7 @@ jobs:
       - name: Install dependencies
         run: sudo apt-get install -y bats jq
       - name: Run tests
-        run: bats tests/launch-kiosk.bats
+        run: bats tests/
 
   wait-for-pwa:
     name: Wait for PWA package on npm

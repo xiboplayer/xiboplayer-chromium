@@ -130,27 +130,39 @@ fi
 # ---------------------------------------------------------------------------
 # Locking — prevent duplicate instances
 # ---------------------------------------------------------------------------
+# Ask a child process to stop, wait for it, and kill it only if it does not.
+stop_child() {
+    local pid="$1" name="$2" seconds="$3" tries
+    [[ -n "$pid" ]] && kill -TERM "$pid" 2>/dev/null || return 0
+    for (( tries = seconds * 10; tries > 0; tries-- )); do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            echo "[xiboplayer] Stopped $name (PID $pid)." >&2
+            return 0
+        fi
+        sleep 0.1
+    done
+    echo "[xiboplayer] $name (PID $pid) did not stop in ${seconds}s, killing it." >&2
+    kill -KILL "$pid" 2>/dev/null || true
+}
+
+BROWSER_PID=""
+SRV_PID=""
+UNCLUTTER_PID=""
+
 cleanup() {
     local exit_code=$?
-    # Disable trap to prevent re-entry when killing process group
-    trap - EXIT INT TERM HUP
+    set +e
+    trap - EXIT
+    trap '' INT TERM HUP
     echo "[xiboplayer] Shutting down (exit code: $exit_code)..." >&2
-    # Stop the local server
-    if [[ -f "$SERVER_PID_FILE" ]]; then
-        local srv_pid
-        srv_pid=$(cat "$SERVER_PID_FILE" 2>/dev/null || echo "")
-        if [[ -n "$srv_pid" ]] && kill -0 "$srv_pid" 2>/dev/null; then
-            kill "$srv_pid" 2>/dev/null || true
-            echo "[xiboplayer] Stopped local server (PID $srv_pid)." >&2
-        fi
-        rm -f "$SERVER_PID_FILE"
-    fi
-    rm -f "$LOCK_FILE"
-    # Kill unclutter if we started it
-    [[ -n "${UNCLUTTER_PID:-}" ]] && kill "$UNCLUTTER_PID" 2>/dev/null || true
+    # The browser goes first, while it still has a server, and gets time to write
+    # its profile. systemd kills whatever is left when this script exits, and the
+    # total here must stay below TimeoutStopSec in the unit.
+    stop_child "$BROWSER_PID" "browser" 10
+    stop_child "$SRV_PID" "local server" 2
+    rm -f "$SERVER_PID_FILE" "$LOCK_FILE"
+    [[ -n "$UNCLUTTER_PID" ]] && kill "$UNCLUTTER_PID" 2>/dev/null
     restore_screen_blanking
-    # Kill any child processes in our process group
-    kill -- -$$ 2>/dev/null || true
     exit "$exit_code"
 }
 
@@ -165,7 +177,9 @@ if [[ -f "$LOCK_FILE" ]]; then
 fi
 
 echo $$ > "$LOCK_FILE"
-trap cleanup EXIT INT TERM HUP
+trap cleanup EXIT
+# A requested stop is a clean exit.
+trap 'exit 0' INT TERM HUP
 
 # ---------------------------------------------------------------------------
 # Disable screen blanking / DPMS
@@ -259,18 +273,18 @@ start_server() {
 
     echo "[xiboplayer] Starting local server on port $SERVER_PORT..." >&2
     node "$SERVER_DIR/server.js" "${server_args[@]}" &
-    local srv_pid=$!
-    echo "$srv_pid" > "$SERVER_PID_FILE"
+    SRV_PID=$!
+    echo "$SRV_PID" > "$SERVER_PID_FILE"
 
     # Wait for server to be ready (up to 10 seconds)
     local retries=0
     while (( retries < 50 )); do
         if curl -s -o /dev/null "http://localhost:${SERVER_PORT}/" 2>/dev/null; then
-            echo "[xiboplayer] Server ready (PID $srv_pid)." >&2
+            echo "[xiboplayer] Server ready (PID $SRV_PID)." >&2
             return 0
         fi
         # Check if server process died
-        if ! kill -0 "$srv_pid" 2>/dev/null; then
+        if ! kill -0 "$SRV_PID" 2>/dev/null; then
             echo "[xiboplayer] ERROR: Server process died." >&2
             return 1
         fi
@@ -279,7 +293,6 @@ start_server() {
     done
 
     echo "[xiboplayer] ERROR: Server did not start within 10 seconds." >&2
-    kill "$srv_pid" 2>/dev/null || true
     return 1
 }
 
@@ -701,8 +714,15 @@ PREFS
     echo "[xiboplayer]   Args:    ${BROWSER_ARGS[*]}" >&2
     echo "[xiboplayer] Launching browser..." >&2
 
-    # Execute the browser — this blocks until the browser exits.
-    "$browser_bin" "${BROWSER_ARGS[@]}"
+    # In the background, because bash runs a trap only once the foreground command
+    # has ended: a browser in the foreground would hold up every stop request.
+    "$browser_bin" "${BROWSER_ARGS[@]}" &
+    BROWSER_PID=$!
+
+    local rc=0
+    wait "$BROWSER_PID" || rc=$?
+    echo "[xiboplayer] Browser exited (status $rc)." >&2
+    exit "$rc"
 }
 
 main "$@"
