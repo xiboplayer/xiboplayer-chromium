@@ -37,6 +37,30 @@ identity_kept() { [[ -e "$1/Local Storage/file" && -e "$1/IndexedDB/file" ]]; }
     identity_kept "$XDG_DATA_HOME/xiboplayer/electron"
 }
 
+@test "clean full keeps the display identity with a trailing slash and odd directory names" {
+    "$REPO/configs/clean.sh" chromium/ full
+    identity_kept "$PROFILE/Default"
+
+    export XDG_DATA_HOME="$W/data [1]*"
+    mkdir -p "$XDG_DATA_HOME/xiboplayer"
+    mv "$PROFILE" "$XDG_DATA_HOME/xiboplayer/chromium"
+    "$REPO/configs/clean.sh" chromium full
+    identity_kept "$XDG_DATA_HOME/xiboplayer/chromium/Default"
+}
+
+@test "clean refuses anything that is not an instance name" {
+    local name level
+    for name in "" . .. ../xiboplayer chromium/Default chromium// /chromium; do
+        for level in content full nuke; do
+            run "$REPO/configs/clean.sh" "$name" "$level"
+            [[ "$status" -eq 1 ]]
+        done
+    done
+    identity_kept "$PROFILE/Default"
+    identity_kept "$XDG_DATA_HOME/xiboplayer/electron"
+    [[ -d "$XDG_DATA_HOME/xiboplayer/shared/cache/cms/media" ]]
+}
+
 @test "clean browser removes the caches and keeps the rest (both layouts)" {
     local dir player
     for player in chromium electron; do

@@ -60,7 +60,14 @@ if [ $# -lt 1 ]; then
   exit 1
 fi
 
-INSTANCE="$1"
+# The name becomes part of the paths deleted below. Shell completion adds a slash.
+INSTANCE="${1%/}"
+case "$INSTANCE" in
+  ''|.|*/*|*..*)
+    echo "Not an instance name: '$1'"
+    exit 1
+    ;;
+esac
 LEVEL="${2:-content}"
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/$INSTANCE"
@@ -101,7 +108,7 @@ clean_full() {
   local dir
   for dir in "$SESSION_DIR" "$PROFILE_DIR"; do
     find "$dir" -mindepth 1 -maxdepth 1 \
-      ! -path "$PROFILE_DIR" ! -name "Local Storage" ! -name "IndexedDB" \
+      ! -name Default ! -name "Local Storage" ! -name "IndexedDB" \
       -exec rm -rf {} + 2>/dev/null
   done
   rm -rf "$SHARED_DIR"/cache/*/media
