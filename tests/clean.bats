@@ -60,3 +60,8 @@ identity_kept() { [[ -e "$1/Local Storage/file" && -e "$1/IndexedDB/file" ]]; }
     identity_kept "$PROFILE/Default"
     [[ "$(jq -r .cmsUrl "$CONFIG")" == https://cms.invalid ]]
 }
+
+@test "an applied configuration is readable by its owner only" {
+    "$REPO/configs/apply.sh" chromium-kiosk chromium CMS_URL=https://cms.invalid CMS_KEY=key DISPLAY_NAME=test
+    [[ "$(stat -c %a "$CONFIG")" == 600 ]]
+}

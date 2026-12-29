@@ -91,6 +91,7 @@ mkdir -p "$TARGET_DIR"
 # Clear content + browser caches but keep auth
 "$CONFIGS_DIR/clean.sh" "$INSTANCE" full 2>/dev/null || true
 
-# Write config
+# Write config (it holds the CMS key, so only its owner may read it)
 echo "$CONFIG" > "$TARGET_DIR/config.json"
+chmod 600 "$TARGET_DIR/config.json"
 echo "Applied $TEMPLATE → $TARGET_DIR/config.json"

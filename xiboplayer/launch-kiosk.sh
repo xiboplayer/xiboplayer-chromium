@@ -109,6 +109,9 @@ if [[ -n "$INSTANCE" ]]; then
         mkdir -p "$CONFIG_DIR"
     fi
 fi
+# The file holds the CMS key and API credentials.
+chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+
 PLAYER_URL="http://localhost:${SERVER_PORT}/player/"
 [[ -n "${LOG_LEVEL:-}" ]] && PLAYER_URL="${PLAYER_URL}?logLevel=${LOG_LEVEL}"
 
@@ -588,12 +591,23 @@ build_chromium_args() {
         echo "[xiboplayer]   Debug:   CDP on port $XIBOPLAYER_DEBUG_PORT (127.0.0.1 only)" >&2
     fi
 
-    # Append any user-defined extra flags
+    # Append any user-defined extra flags. Log their names only: a value can be a
+    # secret, such as the password of a proxy.
+    local logged="${BROWSER_ARGS[*]}"
     if [[ -n "$EXTRA_BROWSER_FLAGS" ]]; then
         local -a extra
+        local flag
         read -ra extra <<< "$EXTRA_BROWSER_FLAGS"
         BROWSER_ARGS+=("${extra[@]}")
+        for flag in "${extra[@]}"; do
+            case "$flag" in
+                -*=*) logged+=" ${flag%%=*}=***" ;;
+                -*)   logged+=" $flag" ;;
+                *)    logged+=" ***" ;;
+            esac
+        done
     fi
+    echo "[xiboplayer]   Args:    $logged $PLAYER_URL" >&2
 
     # URL must be last — point at local server, not remote CMS
     BROWSER_ARGS+=("$PLAYER_URL")
@@ -693,7 +707,6 @@ main() {
     # Build arguments and launch
     build_chromium_args
 
-    echo "[xiboplayer]   Args:    ${BROWSER_ARGS[*]}" >&2
     echo "[xiboplayer] Launching browser..." >&2
 
     # In the background, because bash runs a trap only once the foreground command

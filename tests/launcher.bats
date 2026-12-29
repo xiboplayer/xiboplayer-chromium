@@ -128,3 +128,15 @@ teardown() { harness_teardown; }
     wait_until 10 browser_up
     grep -q "WARNING: could not write" "$W/log"
 }
+
+@test "config.json is readable by its owner only, and extra flag values are not logged" {
+    write_config '{"extraBrowserFlags": "--proxy-server=http://user:SECRET@proxy --mute-audio"}'
+    chmod 644 "$CONFIG"
+    launch
+    wait_until 10 browser_up
+    [[ "$(stat -c %a "$CONFIG")" == 600 ]]
+    ! grep -q SECRET "$W/log"
+    grep -q -- "--proxy-server=" "$W/log"
+    grep -qx -- "--proxy-server=http://user:SECRET@proxy" "$W/browser.args"
+    grep -qx -- "--mute-audio" "$W/browser.args"
+}
