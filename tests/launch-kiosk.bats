@@ -79,6 +79,15 @@ FUNCS
     [[ "$BROWSER" = "chromium" ]]
 }
 
+# Loads cfg_read from launch-kiosk.sh itself, so this fails if the shipped function regresses.
+@test "cfg_read honours an explicit false (shipped function)" {
+    echo '{"relaxSslCerts": false}' > "$TEST_CONFIG_DIR/config.json"
+    source <(sed -n '/^cfg_read() {/,/^}/p' "$SCRIPT_DIR/launch-kiosk.sh")
+    RELAX_SSL="true"
+    cfg_read RELAX_SSL relaxSslCerts "$TEST_CONFIG_DIR/config.json"
+    [[ "$RELAX_SSL" = "false" ]]
+}
+
 # ── load_config function ────────────────────────────────────
 
 @test "load_config sets all variables from full config" {
