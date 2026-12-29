@@ -55,7 +55,7 @@ jobs:
   rpm:
     needs: [test, wait-for-pwa]
     if: always() && needs.test.result == 'success' && (needs.wait-for-pwa.result == 'success' || needs.wait-for-pwa.result == 'skipped')
-    uses: xiboplayer/.github/.github/workflows/build-rpm.yml@2f9f0f369ade9accb7afb1577a61d5a38e2883fc  # main
+    uses: xiboplayer/.github/.github/workflows/build-rpm.yml@610b4ef8766da85cc28614262d3d48f1d32acce9  # main
     with:
       package-name: xiboplayer-chromium
       rpm-spec: 'xiboplayer-chromium.spec'
@@ -74,7 +74,7 @@ jobs:
   deb:
     needs: [test, wait-for-pwa]
     if: always() && needs.test.result == 'success' && (needs.wait-for-pwa.result == 'success' || needs.wait-for-pwa.result == 'skipped')
-    uses: xiboplayer/.github/.github/workflows/build-deb.yml@9af382cf12830bca426a1a99e4b59532ee72a711  # main
+    uses: xiboplayer/.github/.github/workflows/build-deb.yml@610b4ef8766da85cc28614262d3d48f1d32acce9  # main
     with:
       package-name: xiboplayer-chromium
       deb-script: 'build-deb.sh'
