@@ -80,3 +80,13 @@ teardown() { harness_teardown; }
     sleep 2
     alive "$LAUNCHER_PID"
 }
+
+@test "without a display the launcher fails at once, so systemd can retry" {
+    unset DISPLAY WAYLAND_DISPLAY
+    launch
+    local rc=0
+    wait_until 3 gone "$LAUNCHER_PID"
+    wait "$LAUNCHER_PID" || rc=$?
+    [[ "$rc" -eq 1 ]]
+    grep -q "No display server" "$W/log"
+}

@@ -609,16 +609,10 @@ main() {
     echo "[xiboplayer]   Server:  http://localhost:$SERVER_PORT" >&2
     echo "[xiboplayer]   Kiosk:   $KIOSK_MODE  Fullscreen: $FULLSCREEN  Sleep: $PREVENT_SLEEP  Cursor: $([[ $HIDE_MOUSE_CURSOR == true ]] && echo hidden || echo visible)" >&2
 
-    # Wait for display to be available (important for systemd startup)
-    local retries=0
-    while [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]] && (( retries < 30 )); do
-        echo "[xiboplayer] Waiting for display server... (attempt $((retries+1))/30)" >&2
-        sleep 2
-        retries=$((retries + 1))
-    done
-
+    # A running process never sees a display that appears later, so do not wait for
+    # one here: exit, and let systemd start again with the updated environment.
     if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
-        echo "[xiboplayer] ERROR: No display server available after 60 seconds." >&2
+        echo "[xiboplayer] ERROR: No display server available (DISPLAY and WAYLAND_DISPLAY are unset)." >&2
         exit 1
     fi
 

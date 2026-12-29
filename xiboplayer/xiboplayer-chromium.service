@@ -4,8 +4,10 @@ Documentation=https://github.com/xiboplayer/xiboplayer-chromium
 After=graphical-session.target
 Wants=graphical-session.target
 PartOf=graphical-session.target
-StartLimitIntervalSec=60
-StartLimitBurst=5
+# Never give up: nobody is there to start an unattended screen again. No RestartSteps
+# backoff either, because systemd does not reset its counter after a good start, so
+# after a few restarts every later one would leave the screen black for the longest delay.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
