@@ -41,6 +41,9 @@ cp config.json.example ~/.config/xiboplayer/chromium/config.json
   // CMS transport: "auto" (default) or "xmds" (force SOAP for unpatched Xibo CMS)
   "transport": "auto",
 
+  // Accept invalid TLS certificates (default: false)
+  "relaxSslCerts": false,
+
   // Google Geolocation API key (optional, improves location accuracy)
   "googleGeoApiKey": "",
 
@@ -88,6 +91,33 @@ labwc, sway and other wlroots compositors have no such setting: blanking is done
 | `"xmds"` | Force SOAP/XMDS transport — use this for unpatched Xibo CMS without REST API |
 
 Omitting `transport` or setting it to any value other than `"xmds"` uses auto-detection.
+
+## TLS Certificates
+
+Certificates are checked, both by the browser and by the local server that talks to the CMS. If your CMS uses a self-signed or private certificate, either:
+
+- install it on the computer, which is the safe way. The local server uses the certificates that the system trusts, and so does the browser on Fedora and Rocky:
+
+  ```bash
+  # Fedora, Rocky
+  sudo cp cms.pem /etc/pki/ca-trust/source/anchors/ && sudo update-ca-trust
+  # Debian, Ubuntu (the name must end in .crt)
+  sudo cp cms.pem /usr/local/share/ca-certificates/cms.crt && sudo update-ca-certificates
+  ```
+
+  On Debian and Ubuntu the browser does not read that list. Add the certificate to its own database as well, as the user that runs the player (package `libnss3-tools`):
+
+  ```bash
+  mkdir -p ~/.pki/nssdb
+  certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n cms -i cms.pem
+  ```
+
+  Use `-t "P,,"` instead when the file is the certificate of the server itself and not of an authority.
+
+  Restart the player afterwards. The certificate must be valid for the name in the CMS address; or
+- set `"relaxSslCerts": true`, which turns off **all** certificate checking. Use it only on a network you trust.
+
+With `--instance`, set the key in the config file of that instance. The local server reads only that file, while the browser also takes the key from the default `chromium/config.json`, so setting it only there relaxes the browser but not the connection to the CMS.
 
 ## GPU Selection
 

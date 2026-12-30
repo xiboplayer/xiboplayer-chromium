@@ -127,14 +127,19 @@ if [ "$1" -eq 0 ]; then
     echo "  Remember to: systemctl --user disable --now %{name}.service"
 fi
 
+%posttrans
+# After an update a running player must not go on with the old version. This runs from
+# the new package, so it also works when the old one did not restart anything. Only
+# players that are running are restarted.
+if [ -x /usr/lib/systemd/systemd-update-helper ]; then
+    /usr/lib/systemd/systemd-update-helper mark-restart-user-units %{name}.service || :
+fi
+
 %postun
 if [ $1 -eq 0 ] ; then
     touch --no-create %{_datadir}/icons/hicolor &>/dev/null
     gtk-update-icon-cache %{_datadir}/icons/hicolor &>/dev/null || :
 fi
-# After an upgrade, restart the running players: they would serve the new files
-# with the old server.
-%systemd_user_postun_with_restart %{name}.service
 
 %changelog
 * Wed Nov 18 2026 Pau Aliagas <linuxnow@gmail.com> - 0.7.23-1

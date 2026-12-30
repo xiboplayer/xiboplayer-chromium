@@ -33,7 +33,9 @@ SH
 }
 
 @test "RPM: an upgrade restarts the running players" {
-    grep -qF '%systemd_user_postun_with_restart %{name}.service' "$REPO/xiboplayer-chromium.spec"
+    # %postun would run from the old package
+    sed -n '/^%posttrans/,/^%postun/p' "$REPO/xiboplayer-chromium.spec" |
+        grep -qF 'systemd-update-helper mark-restart-user-units %{name}.service'
 }
 
 @test "the lock file covers the server's dependencies and both builds use it" {

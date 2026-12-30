@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Breaking
+
+- **Certificates are now checked by default.** `"relaxSslCerts": false` had no effect on the connection to the CMS, and leaving the key out relaxed the browser too. Before upgrading a player whose CMS has a self-signed certificate, set `"relaxSslCerts": true` or install the CA — see "TLS Certificates" in CONFIG.md.
+
 ## 0.7.12 (2026-04-02)
 
 ### Build

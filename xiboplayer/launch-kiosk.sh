@@ -303,6 +303,9 @@ resolve_browser() {
 # ---------------------------------------------------------------------------
 # Start local server
 # ---------------------------------------------------------------------------
+# Every certificate the system trusts, in one file: Fedora and Rocky, then Debian and Ubuntu.
+SYSTEM_CA_BUNDLES=(/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/certs/ca-certificates.crt)
+
 start_server() {
     if ! command -v node &>/dev/null; then
         echo "[xiboplayer] ERROR: Node.js is required. Install: sudo dnf install nodejs" >&2
@@ -312,6 +315,17 @@ start_server() {
     local server_args=(--port="$SERVER_PORT" --ready-file="$SERVER_READY_FILE")
     [[ -n "${PWA_PATH:-}" ]] && server_args+=(--pwa-path="$PWA_PATH")
     [[ -n "${INSTANCE:-}" ]] && server_args+=(--instance="$INSTANCE")
+
+    # Node.js has its own list of certificates: make it also trust those installed on
+    # this computer, as the browser does. An environment that already names a file wins.
+    if [[ -z "${NODE_EXTRA_CA_CERTS:-}" ]]; then
+        local bundle
+        for bundle in "${SYSTEM_CA_BUNDLES[@]}"; do
+            [[ -r "$bundle" ]] || continue
+            export NODE_EXTRA_CA_CERTS="$bundle"
+            break
+        done
+    fi
 
     echo "[xiboplayer] Starting local server on port $SERVER_PORT..." >&2
     rm -f "$SERVER_READY_FILE"
@@ -564,10 +578,8 @@ build_chromium_args() {
     # XDG-compliant profile directory (instance-aware)
     BROWSER_ARGS+=(--user-data-dir="$DATA_DIR")
 
-    # Accept invalid SSL certificates for media/stream URLs (default: true)
-    # Self-signed certs on media streams are common in signage deployments.
-    # Set "relaxSslCerts": false in config.json to enforce strict SSL.
-    if [[ "${RELAX_SSL_CERTS:-true}" == "true" ]]; then
+    # Accept invalid SSL certificates only if config.json says "relaxSslCerts": true
+    if [[ "${RELAX_SSL_CERTS:-false}" == "true" ]]; then
         BROWSER_ARGS+=(--ignore-certificate-errors --test-type)
         echo "[xiboplayer]   SSL:     relaxed (--ignore-certificate-errors)" >&2
     fi
