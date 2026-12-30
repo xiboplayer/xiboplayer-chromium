@@ -74,10 +74,11 @@ const pageTimeout = Number(process.env.XIBOPLAYER_PAGE_TIMEOUT) || 180;
 function watchPage(server) {
   let timer;
   server.on('request', (req) => {
+    const url = req.originalUrl ?? req.url; // Express shortens `url` while it handles a request
     // A page being loaded (the setup page, say) is watched from its own first heartbeat.
     // Tell by the URL: behind the service worker no header marks a page load.
-    if (/^\/player\/(index\.html|setup\.html)?(\?|$)/.test(req.url)) clearTimeout(timer);
-    if (req.method !== 'POST' || req.url !== '/heartbeat') return;
+    if (/^\/player\/(index\.html|setup\.html)?(\?|$)/.test(url)) clearTimeout(timer);
+    if (req.method !== 'POST' || url !== '/heartbeat') return;
     if (req.headers.origin !== `http://localhost:${serverPort}`) return; // embedded pages do not count
     clearTimeout(timer);
     timer = setTimeout(() => {
