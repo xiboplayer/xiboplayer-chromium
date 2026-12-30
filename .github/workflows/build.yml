@@ -79,7 +79,10 @@ jobs:
       package-name: xiboplayer-chromium
       deb-script: 'build-deb.sh'
       distro-matrix: '["ubuntu:24.04", "debian:trixie"]'
-      arch-matrix: '["amd64", "arm64"]'
+      # The package is Architecture: all, so one build serves every computer.
+      # Two builds make two files with the same name and different content,
+      # and the published one may not match its checksum in the index.
+      arch-matrix: '["amd64"]'
       gpg-sign: true
       publish-to-repo: true
       extra-build-deps: 'nodejs npm'
