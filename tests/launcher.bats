@@ -348,3 +348,26 @@ identity_kept() { [[ -e "$PROFILE/Default/Local Storage/key" && -e "$PROFILE/Def
         wait_until 6 gone "$LAUNCHER_PID"
     done
 }
+
+@test "the local server trusts the certificates of the system" {
+    # The stub writes its options; the real node process shows its environment.
+    write_config '{}'
+    unset NODE_EXTRA_CA_CERTS
+    launch
+    wait_until 10 browser_up
+    local bundle expected=""
+    for bundle in /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/certs/ca-certificates.crt; do
+        [[ -r "$bundle" ]] && { expected="$bundle"; break; }
+    done
+    [[ -n "$expected" ]] || skip "no certificate bundle on this system"
+    tr '\0' '\n' < "/proc/$(cat "$W/server.pid")/environ" | grep -qx "NODE_EXTRA_CA_CERTS=$expected"
+}
+
+@test "a certificate file named in the environment is kept" {
+    write_config '{}'
+    export NODE_EXTRA_CA_CERTS="$W/own.pem"
+    : > "$NODE_EXTRA_CA_CERTS"
+    launch
+    wait_until 10 browser_up
+    tr '\0' '\n' < "/proc/$(cat "$W/server.pid")/environ" | grep -qx "NODE_EXTRA_CA_CERTS=$W/own.pem"
+}

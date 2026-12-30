@@ -96,7 +96,16 @@ Omitting `transport` or setting it to any value other than `"xmds"` uses auto-de
 
 Certificates are checked, both by the browser and by the local server that talks to the CMS. If your CMS uses a self-signed or private certificate, either:
 
-- make the server trust it: set `NODE_EXTRA_CA_CERTS=/path/to/ca.pem` in the environment of the service, and add the CA to the browser's certificate store; or
+- install it on the computer, which is the safe way. The browser and the local server both use the certificates that the system trusts:
+
+  ```bash
+  # Fedora, Rocky
+  sudo cp cms.pem /etc/pki/ca-trust/source/anchors/ && sudo update-ca-trust
+  # Debian, Ubuntu (the name must end in .crt)
+  sudo cp cms.pem /usr/local/share/ca-certificates/cms.crt && sudo update-ca-certificates
+  ```
+
+  Restart the player afterwards. The certificate must be valid for the name in the CMS address; or
 - set `"relaxSslCerts": true`, which turns off **all** certificate checking. Use it only on a network you trust.
 
 With `--instance`, set the key in the config file of that instance. The local server reads only that file, while the browser also takes the key from the default `chromium/config.json`, so setting it only there relaxes the browser but not the connection to the CMS.
