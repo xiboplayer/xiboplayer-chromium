@@ -42,9 +42,12 @@ echo "==> Installing server dependencies..."
 mkdir -p "$PKGDIR/usr/libexec/${PKG_NAME}/server"
 SERVER_DEST="$PKGDIR/usr/libexec/${PKG_NAME}/server"
 install -m755 "$SCRIPT_DIR/xiboplayer/server/server.js" "$SERVER_DEST/"
-cp "$SCRIPT_DIR/xiboplayer/server/package.json" "$SERVER_DEST/"
+cp "$SCRIPT_DIR/xiboplayer/server/package.json" "$SCRIPT_DIR/xiboplayer/server/package-lock.json" "$SERVER_DEST/"
 cd "$SERVER_DEST"
-npm install --production --no-optional 2>&1
+# Not "npm ci": a release bumps @xiboplayer/* in package.json before those versions
+# exist on npm, so the lock cannot have them yet. Everything else stays pinned.
+npm install --omit=dev --omit=optional 2>&1
+rm package-lock.json
 cd "$SCRIPT_DIR"
 
 echo "==> Installing scripts and config..."
@@ -77,6 +80,19 @@ install -m644 "$SCRIPT_DIR/xiboplayer/xiboplayer.png" \
 # ── Package ───────────────────────────────────────────────────────────
 pkg_write_control
 pkg_write_alternatives
+# $2 is the version being upgraded; it is empty on a first install. A player that
+# keeps running would serve the new files with the old server.
+cat >> "$PKGDIR/DEBIAN/postinst" << 'EOF'
+if [ "$1" = "configure" ] && [ -n "$2" ] && [ -d /run/systemd/system ]; then
+    systemctl list-units 'user@*.service' --state=active --plain --no-legend |
+    while read -r unit _; do
+        uid="${unit#user@}"
+        uid="${uid%.service}"
+        systemctl --user -M "${uid}@" daemon-reload || true
+        systemctl --user -M "${uid}@" --no-block try-restart xiboplayer-chromium.service || true
+    done
+fi
+EOF
 pkg_build_binary_deb
 pkg_show_result_deb
 
@@ -91,7 +107,7 @@ populate_chromium_source() {
     cp "$SCRIPT_DIR/xiboplayer/xiboplayer-chromium.desktop" "$orig_dir/"
     cp "$SCRIPT_DIR/xiboplayer/xiboplayer.png" "$orig_dir/"
     cp "$SCRIPT_DIR/xiboplayer/server/server.js" "$orig_dir/server/"
-    cp "$SCRIPT_DIR/xiboplayer/server/package.json" "$orig_dir/server/"
+    cp "$SCRIPT_DIR/xiboplayer/server/package.json" "$SCRIPT_DIR/xiboplayer/server/package-lock.json" "$orig_dir/server/"
     cp "$SCRIPT_DIR/CONFIG.md" "$orig_dir/"
     cp "$SCRIPT_DIR/README.md" "$orig_dir/"
 }

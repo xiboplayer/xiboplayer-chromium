@@ -66,10 +66,19 @@ cp config.json.example ~/.config/xiboplayer/chromium/config.json
 | `kioskMode` | `true` | Chromium `--kiosk` flag — locks browser chrome completely |
 | `fullscreen` | `true` | `--start-fullscreen` (only when kiosk mode is off) |
 | `hideMouseCursor` | `true` | Hides cursor via `unclutter` (install: `sudo dnf install unclutter`) |
-| `preventSleep` | `true` | Disables screen blanking and DPMS (X11 `xset` + GNOME `gsettings`) |
+| `preventSleep` | `true` | Keeps the screen on — see [Screen blanking](#screen-blanking) |
 | `width` / `height` | `1920` / `1080` | Window size via `--window-size` (only when kiosk mode is off) |
 
 When `kioskMode` is `true`, `fullscreen` and `width`/`height` are ignored — Chromium's `--kiosk` flag takes over.
+
+### Screen blanking
+
+With `preventSleep` the player holds a systemd idle inhibitor while it runs and turns blanking off in GNOME, KDE Plasma 5 and 6, and X11. The GNOME and KDE settings stay changed after the player stops.
+
+labwc, sway and other wlroots compositors have no such setting: blanking is done by a separate program, usually `swayidle`. Turn it off there:
+
+- **Raspberry Pi OS**: `sudo raspi-config` → Display Options → Screen Blanking → No
+- **Others**: remove the `swayidle` line from the compositor's autostart (`~/.config/labwc/autostart`, `~/.config/sway/config`)
 
 ## Transport
 
@@ -143,7 +152,7 @@ The key is passed to the SDK via `playerConfig`. Without it, the player falls ba
 
 ## Media Capture
 
-Webcam and microphone access is auto-approved via Chromium enterprise policies. The kiosk launch script writes `VideoCaptureAllowed`, `AudioCaptureAllowed`, and URL restrictions limiting capture to `localhost` only. No configuration needed.
+Webcam and microphone access is auto-approved for the player page (`http://localhost:<serverPort>`) only. The launch script writes the permission to the player's own browser profile on every start, so other Chromium profiles on the machine are not affected. No configuration needed.
 
 ## Controls
 

@@ -10,7 +10,9 @@
  * Installed by xiboplayer-chromium RPM/DEB at /usr/libexec/xiboplayer-chromium/server/
  *
  * Usage:
- *   node server.js [--port=8766] [--pwa-path=/path/to/pwa/dist]
+ *   node server.js [--port=8766] [--pwa-path=/path/to/pwa/dist] [--ready-file=/path]
+ *
+ * --ready-file: written with our PID once we are listening.
  */
 
 const fs = require('fs');
@@ -23,6 +25,7 @@ const APP_VERSION = '0.2.0';
 const args = process.argv.slice(2);
 const portArg = args.find(a => a.startsWith('--port='));
 const pwaArg = args.find(a => a.startsWith('--pwa-path='));
+const readyArg = args.find(a => a.startsWith('--ready-file='));
 const instanceArg = args.find(a => a.startsWith('--instance='));
 const instanceName = instanceArg ? instanceArg.split('=')[1] : '';
 const instanceDir = instanceName ? `chromium-${instanceName}` : 'chromium';
@@ -61,6 +64,29 @@ console.log(`[Server] PWA path: ${pwaPath}`);
 console.log(`[Server] Port: ${serverPort}`);
 console.log(`[Server] Data dir: ${dataDir}`);
 
+// A crashed or hung page leaves the browser process running, so nobody else can
+// notice it. The page posts /heartbeat from its main thread every 30 s; once it has
+// started, a long silence ends this server and the launcher restarts the player.
+// A page that never sends one (older PWA) is not watched. Timers follow the
+// monotonic clock, so a clock correction or a suspend does not count as silence.
+const pageTimeout = Number(process.env.XIBOPLAYER_PAGE_TIMEOUT) || 180;
+
+function watchPage(server) {
+  let timer;
+  server.on('request', (req) => {
+    // A page being loaded (the setup page, say) is watched from its own first heartbeat.
+    // Tell by the URL: behind the service worker no header marks a page load.
+    if (/^\/player\/(index\.html|setup\.html)?(\?|$)/.test(req.url)) clearTimeout(timer);
+    if (req.method !== 'POST' || req.url !== '/heartbeat') return;
+    if (req.headers.origin !== `http://localhost:${serverPort}`) return; // embedded pages do not count
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      console.error(`[Server] No heartbeat from the page for ${pageTimeout} s, exiting`);
+      process.exit(1);
+    }, pageTimeout * 1000);
+  });
+}
+
 // Import SDK modules (ESM) and start server
 Promise.all([
   import('@xiboplayer/proxy'),
@@ -84,6 +110,16 @@ Promise.all([
   const isLead = rawConfig?.sync?.isLead;
   const displayId = rawConfig?.hardwareKey;
   return startServer({ port: serverPort, listenAddress, pwaPath, appVersion: APP_VERSION, pwaConfig, configFilePath: configPath, dataDir, allowShellCommands, syncSecret, syncGroupId, isLead, displayId });
+}).then(({ server }) => {
+  // Express 5 calls the listen callback after a failure too, so getting here is no proof.
+  if (!server.listening) throw new Error(`cannot listen on port ${serverPort}`);
+  // The SDK decides this, so report what is in force rather than what config.json says.
+  if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+    const despite = rawConfig?.relaxSslCerts === false ? ' (although "relaxSslCerts" is false)' : '';
+    console.warn(`[Server] WARNING: TLS certificate checks are off for the connection to the CMS${despite}`);
+  }
+  watchPage(server);
+  if (readyArg) fs.writeFileSync(readyArg.slice('--ready-file='.length), String(process.pid));
 }).catch((err) => {
   console.error('[Server] Failed to start:', err.message);
   process.exit(1);

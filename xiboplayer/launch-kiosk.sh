@@ -15,8 +15,8 @@ set -euo pipefail
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/chromium"
 CONFIG_FILE="${CONFIG_DIR}/config.json"
-LOCK_FILE="/tmp/xiboplayer-kiosk.lock"
-SERVER_PID_FILE="/tmp/xiboplayer-server.pid"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium.lock"
+SERVER_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium.ready"
 
 # Installed paths (RPM/DEB layout)
 SERVER_DIR="/usr/libexec/xiboplayer-chromium/server"
@@ -44,6 +44,11 @@ if ! command -v jq &>/dev/null; then
     exit 1
 fi
 
+# One JSON object and nothing else. Not "jq -e type": jq 1.6 accepts an empty file there.
+is_json_object() {
+    jq -es 'length == 1 and (.[0] | type == "object")' "$1" &>/dev/null
+}
+
 # Read a JSON key from config, setting the named shell variable if present.
 cfg_read() {
     local varname="$1" key="$2" file="$3"
@@ -54,8 +59,16 @@ cfg_read() {
     [[ -n "$val" ]] && printf -v "$varname" '%s' "$val" || true
 }
 
+# Called only for a file that exists: a missing one is a first start or a reset, and
+# then an old copy must not come back.
 load_config() {
     local file="$1"
+    # The server keeps the last good content in config.json.bak and restores it too, but
+    # only later. Put it back here, for this script and for whatever reads the file next.
+    if ! is_json_object "$file" && is_json_object "$file.bak"; then
+        echo "[xiboplayer] WARNING: $file is damaged. Restoring its last good copy." >&2
+        cp "$file.bak" "$file" || file="$file.bak"
+    fi
     cfg_read BROWSER            browser            "$file"
     cfg_read EXTRA_BROWSER_FLAGS extraBrowserFlags  "$file"
     cfg_read SERVER_PORT        serverPort         "$file"
@@ -82,12 +95,31 @@ else
     fi
 fi
 
-# CLI overrides
 INSTANCE=""
 for arg in "$@"; do
     case "$arg" in
-        --port=*) SERVER_PORT="${arg#*=}" ;;
         --instance=*) INSTANCE="${arg#*=}" ;;
+    esac
+done
+
+# Multi-instance support: --instance=NAME isolates config, data, lock, and PID
+if [[ -n "$INSTANCE" ]]; then
+    CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/chromium-${INSTANCE}"
+    CONFIG_FILE="${CONFIG_DIR}/config.json"
+    LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium-${INSTANCE}.lock"
+    SERVER_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium-${INSTANCE}.ready"
+    # Re-read config from the instance-specific path
+    if [[ -f "$CONFIG_FILE" ]]; then
+        load_config "$CONFIG_FILE"
+    else
+        mkdir -p "$CONFIG_DIR"
+    fi
+fi
+# Environment and command line win over every config file, so they come last.
+[[ -n "${XIBO_GPU:-}" ]] && GPU_PREFERENCE="$XIBO_GPU"
+for arg in "$@"; do
+    case "$arg" in
+        --port=*) SERVER_PORT="${arg#*=}" ;;
         --server-dir=*) SERVER_DIR="${arg#*=}" ;;
         --pwa-path=*) PWA_PATH="${arg#*=}" ;;
         --no-kiosk) KIOSK_MODE="false" ;;
@@ -96,29 +128,76 @@ for arg in "$@"; do
     esac
 done
 
-# Multi-instance support: --instance=NAME isolates config, data, lock, and PID
-if [[ -n "$INSTANCE" ]]; then
-    CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/chromium-${INSTANCE}"
-    CONFIG_FILE="${CONFIG_DIR}/config.json"
-    LOCK_FILE="/tmp/xiboplayer-kiosk-${INSTANCE}.lock"
-    SERVER_PID_FILE="/tmp/xiboplayer-server-${INSTANCE}.pid"
-    # Re-read config from the instance-specific path
-    if [[ -f "$CONFIG_FILE" ]]; then
-        load_config "$CONFIG_FILE"
-    else
-        mkdir -p "$CONFIG_DIR"
-    fi
-fi
+# The file holds the CMS key and API credentials.
+chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+
 PLAYER_URL="http://localhost:${SERVER_PORT}/player/"
 [[ -n "${LOG_LEVEL:-}" ]] && PLAYER_URL="${PLAYER_URL}?logLevel=${LOG_LEVEL}"
 
-# No cmsUrl in config.json → unconfigured. Wipe stale browser data so
-# the PWA shows the setup screen instead of booting from ghost config.
 DATA_SUFFIX="chromium"
 [[ -n "$INSTANCE" ]] && DATA_SUFFIX="chromium-${INSTANCE}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/xiboplayer/${DATA_SUFFIX}"
-CMS_URL=$(jq -r '.cmsUrl // empty' "$CONFIG_FILE" 2>/dev/null) || true
-if [[ -z "$CMS_URL" && -d "$DATA_DIR" ]]; then
+
+# ---------------------------------------------------------------------------
+# Locking — prevent duplicate instances
+# ---------------------------------------------------------------------------
+# Ask a child process to stop, wait for it, and kill it only if it does not.
+stop_child() {
+    local pid="$1" name="$2" seconds="$3" tries
+    [[ -n "$pid" ]] && kill -TERM "$pid" 2>/dev/null || return 0
+    for (( tries = seconds * 10; tries > 0; tries-- )); do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            echo "[xiboplayer] Stopped $name (PID $pid)." >&2
+            return 0
+        fi
+        sleep 0.1
+    done
+    echo "[xiboplayer] $name (PID $pid) did not stop in ${seconds}s, killing it." >&2
+    kill -KILL "$pid" 2>/dev/null || true
+}
+
+BROWSER_PID=""
+SRV_PID=""
+UNCLUTTER_PID=""
+INHIBIT_PID=""
+
+cleanup() {
+    local exit_code=$?
+    set +e
+    trap - EXIT
+    trap '' INT TERM HUP
+    echo "[xiboplayer] Shutting down (exit code: $exit_code)..." >&2
+    # The browser goes first, while it still has a server, and gets time to write
+    # its profile. systemd kills whatever is left when this script exits, and the
+    # total here must stay below TimeoutStopSec in the unit.
+    stop_child "$BROWSER_PID" "browser" 10
+    stop_child "$SRV_PID" "local server" 2
+    rm -f "$SERVER_READY_FILE"
+    [[ -n "$UNCLUTTER_PID" ]] && kill "$UNCLUTTER_PID" 2>/dev/null
+    [[ -n "$INHIBIT_PID" ]] && kill "$INHIBIT_PID" 2>/dev/null
+    [[ "$PREVENT_SLEEP" == "true" ]] && restore_screen_blanking
+    exit "$exit_code"
+}
+
+# The kernel releases the lock however this process ends. The file itself stays: removing
+# it would let two starts lock two different files. Children must not inherit it (9>&-).
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    echo "[xiboplayer] Already running ($LOCK_FILE is locked). Exiting." >&2
+    exit 1
+fi
+
+trap cleanup EXIT
+# A requested stop is a clean exit.
+trap 'exit 0' INT TERM HUP
+
+# No cmsUrl in config.json → unconfigured. Wipe stale browser data so
+# the PWA shows the setup screen instead of booting from ghost config.
+# That data includes the identity of the display, so a file that cannot be read
+# (cut short by a power failure, say) must not count as unconfigured.
+if [[ -e "$CONFIG_FILE" ]] && ! is_json_object "$CONFIG_FILE"; then
+    echo "[xiboplayer] ERROR: $CONFIG_FILE is damaged. Using defaults and keeping the browser data." >&2
+elif [[ -d "$DATA_DIR" && -z "$(jq -r '.cmsUrl // empty' "$CONFIG_FILE" 2>/dev/null)" ]]; then
     rm -rf "$DATA_DIR/Default/Local Storage" \
            "$DATA_DIR/Default/IndexedDB" \
            "$DATA_DIR/Default/Service Worker" \
@@ -128,49 +207,16 @@ if [[ -z "$CMS_URL" && -d "$DATA_DIR" ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# Locking — prevent duplicate instances
-# ---------------------------------------------------------------------------
-cleanup() {
-    local exit_code=$?
-    # Disable trap to prevent re-entry when killing process group
-    trap - EXIT INT TERM HUP
-    echo "[xiboplayer] Shutting down (exit code: $exit_code)..." >&2
-    # Stop the local server
-    if [[ -f "$SERVER_PID_FILE" ]]; then
-        local srv_pid
-        srv_pid=$(cat "$SERVER_PID_FILE" 2>/dev/null || echo "")
-        if [[ -n "$srv_pid" ]] && kill -0 "$srv_pid" 2>/dev/null; then
-            kill "$srv_pid" 2>/dev/null || true
-            echo "[xiboplayer] Stopped local server (PID $srv_pid)." >&2
-        fi
-        rm -f "$SERVER_PID_FILE"
-    fi
-    rm -f "$LOCK_FILE"
-    # Kill unclutter if we started it
-    [[ -n "${UNCLUTTER_PID:-}" ]] && kill "$UNCLUTTER_PID" 2>/dev/null || true
-    restore_screen_blanking
-    # Kill any child processes in our process group
-    kill -- -$$ 2>/dev/null || true
-    exit "$exit_code"
-}
-
-if [[ -f "$LOCK_FILE" ]]; then
-    OLD_PID=$(cat "$LOCK_FILE" 2>/dev/null || echo "")
-    if [[ -n "$OLD_PID" ]] && kill -0 "$OLD_PID" 2>/dev/null; then
-        echo "[xiboplayer] Already running (PID $OLD_PID). Exiting." >&2
-        exit 1
-    fi
-    echo "[xiboplayer] Stale lock file found, removing." >&2
-    rm -f "$LOCK_FILE"
-fi
-
-echo $$ > "$LOCK_FILE"
-trap cleanup EXIT INT TERM HUP
-
-# ---------------------------------------------------------------------------
 # Disable screen blanking / DPMS
 # ---------------------------------------------------------------------------
 disable_screen_blanking() {
+    # Works on any desktop that respects logind, and ends with this process.
+    if command -v systemd-inhibit &>/dev/null; then
+        systemd-inhibit --what=idle --who=xiboplayer --why="Digital signage" \
+            tail --pid=$$ -f /dev/null 9>&- &
+        INHIBIT_PID=$!
+    fi
+
     if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
         if command -v gsettings &>/dev/null; then
             gsettings set org.gnome.desktop.session idle-delay 0 2>/dev/null || true
@@ -182,6 +228,16 @@ disable_screen_blanking() {
             kwriteconfig5 --file powermanagementprofilesrc \
                 --group AC --group DPMSControl --key idleTime 0 2>/dev/null || true
             echo "[xiboplayer] Disabled KDE screen blanking (Wayland)." >&2
+        fi
+        # Plasma 6 moved these settings
+        if command -v kwriteconfig6 &>/dev/null; then
+            kwriteconfig6 --notify --file powerdevilrc --group AC --group Display \
+                --key TurnOffDisplayWhenIdle --type bool false 2>/dev/null || true
+            kwriteconfig6 --notify --file powerdevilrc --group AC --group SuspendAndShutdown \
+                --key AutoSuspendAction 0 2>/dev/null || true
+            kwriteconfig6 --notify --file kscreenlockerrc --group Daemon \
+                --key Autolock --type bool false 2>/dev/null || true
+            echo "[xiboplayer] Disabled Plasma 6 screen blanking (Wayland)." >&2
         fi
     fi
 
@@ -234,8 +290,8 @@ resolve_browser() {
             done
             ;;
         *)
-            if command -v "$browser_lower" &>/dev/null; then
-                echo "$browser_lower"
+            if command -v "$BROWSER" &>/dev/null; then
+                echo "$BROWSER"
                 return
             fi
             ;;
@@ -253,43 +309,42 @@ start_server() {
         exit 1
     fi
 
-    local server_args=(--port="$SERVER_PORT")
+    local server_args=(--port="$SERVER_PORT" --ready-file="$SERVER_READY_FILE")
     [[ -n "${PWA_PATH:-}" ]] && server_args+=(--pwa-path="$PWA_PATH")
     [[ -n "${INSTANCE:-}" ]] && server_args+=(--instance="$INSTANCE")
 
     echo "[xiboplayer] Starting local server on port $SERVER_PORT..." >&2
-    node "$SERVER_DIR/server.js" "${server_args[@]}" &
-    local srv_pid=$!
-    echo "$srv_pid" > "$SERVER_PID_FILE"
+    rm -f "$SERVER_READY_FILE"
+    node "$SERVER_DIR/server.js" "${server_args[@]}" 9>&- &
+    SRV_PID=$!
 
-    # Wait for server to be ready (up to 10 seconds)
+    # Wait for our own server to say that it is listening (up to 10 seconds). Asking
+    # the port would not do: any other program that holds it answers just as well.
     local retries=0
     while (( retries < 50 )); do
-        if curl -s -o /dev/null "http://localhost:${SERVER_PORT}/" 2>/dev/null; then
-            echo "[xiboplayer] Server ready (PID $srv_pid)." >&2
-            return 0
-        fi
-        # Check if server process died
-        if ! kill -0 "$srv_pid" 2>/dev/null; then
-            echo "[xiboplayer] ERROR: Server process died." >&2
+        if ! kill -0 "$SRV_PID" 2>/dev/null; then
+            echo "[xiboplayer] ERROR: Server process died. Is port $SERVER_PORT already in use?" >&2
             return 1
+        fi
+        if [[ -s "$SERVER_READY_FILE" ]]; then
+            echo "[xiboplayer] Server ready (PID $SRV_PID)." >&2
+            return 0
         fi
         sleep 0.2
         retries=$((retries + 1))
     done
 
     echo "[xiboplayer] ERROR: Server did not start within 10 seconds." >&2
-    kill "$srv_pid" 2>/dev/null || true
     return 1
 }
 
 # ---------------------------------------------------------------------------
 # GPU Detection & Selection
 # Scans /sys/class/drm for GPUs, ranks discrete > integrated.
-# Override: --gpu=nvidia|intel|amd|auto|/dev/dri/renderDNNN, config.gpu, XIBO_GPU
+# Override: --gpu=nvidia|intel|amd|auto|/dev/dri/renderDNNN, then XIBO_GPU, then config.gpu
 # ---------------------------------------------------------------------------
 detect_and_select_gpu() {
-    local pref="${GPU_PREFERENCE:-${XIBO_GPU:-auto}}"
+    local pref="${GPU_PREFERENCE:-auto}"
     local -a gpu_names=() gpu_vendors=() gpu_render_nodes=() gpu_ranks=() gpu_va_drivers=() gpu_has_display=() gpu_is_virtual=()
     local best_idx=-1 best_rank=-99
 
@@ -552,11 +607,8 @@ build_chromium_args() {
     # the launcher log captures it. Without this chromium only writes
     # renderer output to its own /tmp/chrome_debug.log — we'd be blind to
     # XMR / REST / screenshot activity from the PWA.
-    # --v=1 promotes info-level messages; bump to --v=2 for more verbose.
-    BROWSER_ARGS+=(
-        --enable-logging=stderr
-        --v=1
-    )
+    # No --v=1: it adds nothing from the page, only thousands of Chromium's own lines.
+    BROWSER_ARGS+=(--enable-logging=stderr)
 
     # Optional remote debugging port for monitoring (FPS, memory, tracing).
     # NOT enabled by default — set XIBOPLAYER_DEBUG_PORT=9222 to activate.
@@ -575,15 +627,59 @@ build_chromium_args() {
         echo "[xiboplayer]   Debug:   CDP on port $XIBOPLAYER_DEBUG_PORT (127.0.0.1 only)" >&2
     fi
 
-    # Append any user-defined extra flags
+    # Append any user-defined extra flags. Log their names only: a value can be a
+    # secret, such as the password of a proxy.
+    local logged="${BROWSER_ARGS[*]}"
     if [[ -n "$EXTRA_BROWSER_FLAGS" ]]; then
         local -a extra
+        local flag
         read -ra extra <<< "$EXTRA_BROWSER_FLAGS"
         BROWSER_ARGS+=("${extra[@]}")
+        for flag in "${extra[@]}"; do
+            case "$flag" in
+                -*=*) logged+=" ${flag%%=*}=***" ;;
+                -*)   logged+=" $flag" ;;
+                *)    logged+=" ***" ;;
+            esac
+        done
     fi
+    echo "[xiboplayer]   Args:    $logged $PLAYER_URL" >&2
 
     # URL must be last — point at local server, not remote CMS
     BROWSER_ARGS+=("$PLAYER_URL")
+}
+
+# ---------------------------------------------------------------------------
+# Browser profile preferences
+# Merged into the profile on every start. Managed policies are no option: Chromium
+# reads them only from /etc, where they need root and apply to every browser and
+# user on the machine.
+# ---------------------------------------------------------------------------
+prepare_profile() {
+    local prefs="$DATA_DIR/Default/Preferences" current='{}'
+    mkdir -p "$DATA_DIR/Default" || return 1
+    if is_json_object "$prefs"; then
+        current=$(<"$prefs")
+    fi
+    # exit_type/exited_cleanly: no "didn't shut down correctly" prompt after a power cut
+    # content settings: 1 = allow, 2 = block; download_restrictions: 3 = block all
+    jq -c --arg player "http://localhost:${SERVER_PORT},*" '. * {
+        profile: {
+            exit_type: "Normal",
+            exited_cleanly: true,
+            default_content_setting_values: {notifications: 2},
+            content_settings: {exceptions: {
+                geolocation: {"*,*": {setting: 1}},
+                media_stream_camera: {($player): {setting: 1}},
+                media_stream_mic: {($player): {setting: 1}}
+            }}
+        },
+        download_restrictions: 3,
+        translate: {enabled: false},
+        credentials_enable_service: false,
+        autofill: {profile_enabled: false, credit_card_enabled: false},
+        search: {suggest_enabled: false}
+    }' <<< "$current" > "$prefs.new" && mv "$prefs.new" "$prefs"
 }
 
 # ---------------------------------------------------------------------------
@@ -596,16 +692,10 @@ main() {
     echo "[xiboplayer]   Server:  http://localhost:$SERVER_PORT" >&2
     echo "[xiboplayer]   Kiosk:   $KIOSK_MODE  Fullscreen: $FULLSCREEN  Sleep: $PREVENT_SLEEP  Cursor: $([[ $HIDE_MOUSE_CURSOR == true ]] && echo hidden || echo visible)" >&2
 
-    # Wait for display to be available (important for systemd startup)
-    local retries=0
-    while [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]] && (( retries < 30 )); do
-        echo "[xiboplayer] Waiting for display server... (attempt $((retries+1))/30)" >&2
-        sleep 2
-        retries=$((retries + 1))
-    done
-
+    # A running process never sees a display that appears later, so do not wait for
+    # one here: exit, and let systemd start again with the updated environment.
     if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
-        echo "[xiboplayer] ERROR: No display server available after 60 seconds." >&2
+        echo "[xiboplayer] ERROR: No display server available (DISPLAY and WAYLAND_DISPLAY are unset)." >&2
         exit 1
     fi
 
@@ -617,7 +707,7 @@ main() {
     # Hide mouse cursor (if configured)
     if [[ "$HIDE_MOUSE_CURSOR" == "true" ]]; then
         if command -v unclutter &>/dev/null; then
-            unclutter --timeout 1 --jitter 2 --hide-on-touch &
+            unclutter --timeout 1 --jitter 2 --hide-on-touch 9>&- &
             UNCLUTTER_PID=$!
             echo "[xiboplayer] Mouse cursor hidden (unclutter, PID $UNCLUTTER_PID)." >&2
         else
@@ -639,52 +729,7 @@ main() {
     fi
     echo "[xiboplayer]   Binary:  $browser_bin" >&2
 
-    # Create kiosk policies — write to both profile and system paths.
-    # Chromium reads policies from /etc/chromium/policies/managed/ (system)
-    # and $DATA_DIR/policies/managed/ (profile). Some versions only check one.
-    mkdir -p "$DATA_DIR/policies/managed" 2>/dev/null || true
-    for policy_dir in "$DATA_DIR/policies/managed" "/etc/chromium/policies/managed"; do
-        mkdir -p "$policy_dir" 2>/dev/null || true
-        cat > "$policy_dir/kiosk.json" 2>/dev/null << POLICY || true
-{
-  "TranslateEnabled": false,
-  "AutoFillEnabled": false,
-  "PasswordManagerEnabled": false,
-  "SearchSuggestEnabled": false,
-  "MetricsReportingEnabled": false,
-  "SpellCheckServiceEnabled": false,
-  "DownloadRestrictions": 3,
-  "DefaultGeolocationSetting": 1,
-  "DefaultNotificationsSetting": 2,
-  "CredentialProviderPromoEnabled": false,
-  "VideoCaptureAllowed": true,
-  "AudioCaptureAllowed": true,
-  "VideoCaptureAllowedUrls": ["http://localhost:${SERVER_PORT}"],
-  "AudioCaptureAllowedUrls": ["http://localhost:${SERVER_PORT}"],
-  "ScreenCaptureAllowed": true,
-  "ScreenCaptureAllowedByOrigins": ["http://localhost:${SERVER_PORT}"],
-  "TabCaptureAllowedByOrigins": ["http://localhost:${SERVER_PORT}"],
-  "RestoreOnStartup": 4,
-  "RestoreOnStartupURLs": []
-}
-POLICY
-    done
-
-    # Suppress "Chrome didn't shut down correctly" restore dialog.
-    # Flags (--disable-session-crashed-bubble, --noerrdialogs) don't reliably
-    # suppress the infobar. Patching the Preferences file on every launch does.
-    local prefs_file="$DATA_DIR/Default/Preferences"
-    if [[ -f "$prefs_file" ]]; then
-        # Use sed to patch exit_type and exited_cleanly in-place
-        sed -i 's/"exit_type":"[^"]*"/"exit_type":"Normal"/g; s/"exited_cleanly":false/"exited_cleanly":true/g' "$prefs_file"
-    else
-        # First run — create Preferences with geolocation auto-allowed
-        mkdir -p "$DATA_DIR/Default"
-        cat > "$prefs_file" << 'PREFS'
-{
-  "profile": {"exit_type": "Normal", "exited_cleanly": true, "content_settings": {"exceptions": {"geolocation": {"*,*": {"setting": 1}}}}}}
-PREFS
-    fi
+    prepare_profile || echo "[xiboplayer] WARNING: could not write the browser preferences." >&2
 
     # Export Google Geolocation API key for the SDK (if configured)
     if [[ -n "${GOOGLE_GEO_API_KEY:-}" ]]; then
@@ -698,11 +743,23 @@ PREFS
     # Build arguments and launch
     build_chromium_args
 
-    echo "[xiboplayer]   Args:    ${BROWSER_ARGS[*]}" >&2
     echo "[xiboplayer] Launching browser..." >&2
 
-    # Execute the browser — this blocks until the browser exits.
-    "$browser_bin" "${BROWSER_ARGS[@]}"
+    # In the background, because bash runs a trap only once the foreground command
+    # has ended: a browser in the foreground would hold up every stop request.
+    "$browser_bin" "${BROWSER_ARGS[@]}" 9>&- &
+    BROWSER_PID=$!
+
+    # The browser and the server are useless without each other, so when either one
+    # ends, end the other (cleanup) and let systemd start both again.
+    local rc=0
+    kill -0 "$SRV_PID" 2>/dev/null && wait -n "$BROWSER_PID" "$SRV_PID" || rc=$?
+    if kill -0 "$BROWSER_PID" 2>/dev/null; then
+        echo "[xiboplayer] Local server exited (status $rc), closing the browser." >&2
+    else
+        echo "[xiboplayer] Browser exited (status $rc)." >&2
+    fi
+    exit "$rc"
 }
 
 main "$@"
