@@ -172,9 +172,7 @@ teardown() { harness_teardown; }
 
 @test "GPU choice: --gpu, then XIBO_GPU, then the config" {
     write_config '{"gpu": "from-config"}'
-    # The shipped script without its last line, main "$@".
-    { sed '$d' "$LAUNCHER"; echo 'echo "$GPU_PREFERENCE"'; } > "$W/config-only.sh"
-    gpu() { bash "$W/config-only.sh" "$@" 2>/dev/null; }
+    gpu() { bash -c 'source "$0"; read_settings "$@"; echo "$GPU_PREFERENCE"' "$LAUNCHER" "$@"; }
     [[ "$(gpu)" == from-config ]]
     [[ "$(XIBO_GPU=from-env gpu)" == from-env ]]
     [[ "$(XIBO_GPU=from-env gpu --gpu=from-cli)" == from-cli ]]
