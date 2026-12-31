@@ -516,7 +516,6 @@ build_chromium_args() {
         --check-for-update-interval=31536000
         --disable-features=TranslateUI,Translate,SpareRendererForSitePerProcess
         --disable-extensions
-        --disable-ipc-flooding-protection
         --password-store=basic
         --lang=en-US
         "--auto-select-desktop-capture-source=Entire screen"
@@ -535,6 +534,7 @@ build_chromium_args() {
         --disable-background-networking
         --disable-client-side-phishing-detection
         --disable-default-apps
+        # The hang monitor only shows a dialog; server.js restarts a page that hangs
         --disable-hang-monitor
         --disable-popup-blocking
         --disable-prompt-on-repost
