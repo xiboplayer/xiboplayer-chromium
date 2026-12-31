@@ -84,59 +84,63 @@ load_config() {
     cfg_read GPU_PREFERENCE     gpu                "$file"
 }
 
-if [[ -f "$CONFIG_FILE" ]]; then
-    load_config "$CONFIG_FILE"
-else
-    # First run — create config directory (PWA setup page handles CMS registration)
-    mkdir -p "$CONFIG_DIR"
-    if [[ -f /usr/share/xiboplayer-chromium/config.json ]]; then
-        cp /usr/share/xiboplayer-chromium/config.json "$CONFIG_FILE"
-        echo "[xiboplayer] Created default config at $CONFIG_FILE" >&2
-    fi
-fi
-
-INSTANCE=""
-for arg in "$@"; do
-    case "$arg" in
-        --instance=*) INSTANCE="${arg#*=}" ;;
-    esac
-done
-
-# Multi-instance support: --instance=NAME isolates config, data, lock, and PID
-if [[ -n "$INSTANCE" ]]; then
-    CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/chromium-${INSTANCE}"
-    CONFIG_FILE="${CONFIG_DIR}/config.json"
-    LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium-${INSTANCE}.lock"
-    SERVER_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium-${INSTANCE}.ready"
-    # Re-read config from the instance-specific path
+# Config files first, then the environment and the command line.
+read_settings() {
+    local arg
     if [[ -f "$CONFIG_FILE" ]]; then
         load_config "$CONFIG_FILE"
     else
+        # First run — create config directory (PWA setup page handles CMS registration)
         mkdir -p "$CONFIG_DIR"
+        if [[ -f /usr/share/xiboplayer-chromium/config.json ]]; then
+            cp /usr/share/xiboplayer-chromium/config.json "$CONFIG_FILE"
+            echo "[xiboplayer] Created default config at $CONFIG_FILE" >&2
+        fi
     fi
-fi
-# Environment and command line win over every config file, so they come last.
-[[ -n "${XIBO_GPU:-}" ]] && GPU_PREFERENCE="$XIBO_GPU"
-for arg in "$@"; do
-    case "$arg" in
-        --port=*) SERVER_PORT="${arg#*=}" ;;
-        --server-dir=*) SERVER_DIR="${arg#*=}" ;;
-        --pwa-path=*) PWA_PATH="${arg#*=}" ;;
-        --no-kiosk) KIOSK_MODE="false" ;;
-        --log-level=*) LOG_LEVEL="${arg#*=}" ;;
-        --gpu=*) GPU_PREFERENCE="${arg#*=}" ;;
-    esac
-done
 
-# The file holds the CMS key and API credentials.
-chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+    INSTANCE=""
+    for arg in "$@"; do
+        case "$arg" in
+            --instance=*) INSTANCE="${arg#*=}" ;;
+        esac
+    done
 
-PLAYER_URL="http://localhost:${SERVER_PORT}/player/"
-[[ -n "${LOG_LEVEL:-}" ]] && PLAYER_URL="${PLAYER_URL}?logLevel=${LOG_LEVEL}"
+    # Multi-instance support: --instance=NAME isolates config, data, lock, and PID
+    if [[ -n "$INSTANCE" ]]; then
+        CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/xiboplayer/chromium-${INSTANCE}"
+        CONFIG_FILE="${CONFIG_DIR}/config.json"
+        LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium-${INSTANCE}.lock"
+        SERVER_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/xiboplayer-chromium-${INSTANCE}.ready"
+        # Re-read config from the instance-specific path
+        if [[ -f "$CONFIG_FILE" ]]; then
+            load_config "$CONFIG_FILE"
+        else
+            mkdir -p "$CONFIG_DIR"
+        fi
+    fi
+    # Environment and command line win over every config file, so they come last.
+    [[ -n "${XIBO_GPU:-}" ]] && GPU_PREFERENCE="$XIBO_GPU"
+    for arg in "$@"; do
+        case "$arg" in
+            --port=*) SERVER_PORT="${arg#*=}" ;;
+            --server-dir=*) SERVER_DIR="${arg#*=}" ;;
+            --pwa-path=*) PWA_PATH="${arg#*=}" ;;
+            --no-kiosk) KIOSK_MODE="false" ;;
+            --log-level=*) LOG_LEVEL="${arg#*=}" ;;
+            --gpu=*) GPU_PREFERENCE="${arg#*=}" ;;
+        esac
+    done
 
-DATA_SUFFIX="chromium"
-[[ -n "$INSTANCE" ]] && DATA_SUFFIX="chromium-${INSTANCE}"
-DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/xiboplayer/${DATA_SUFFIX}"
+    # The file holds the CMS key and API credentials.
+    chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+
+    PLAYER_URL="http://localhost:${SERVER_PORT}/player/"
+    [[ -n "${LOG_LEVEL:-}" ]] && PLAYER_URL="${PLAYER_URL}?logLevel=${LOG_LEVEL}"
+
+    DATA_SUFFIX="chromium"
+    [[ -n "$INSTANCE" ]] && DATA_SUFFIX="chromium-${INSTANCE}"
+    DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/xiboplayer/${DATA_SUFFIX}"
+}
 
 # ---------------------------------------------------------------------------
 # Locking — prevent duplicate instances
@@ -179,32 +183,36 @@ cleanup() {
     exit "$exit_code"
 }
 
-# The kernel releases the lock however this process ends. The file itself stays: removing
-# it would let two starts lock two different files. Children must not inherit it (9>&-).
-exec 9>"$LOCK_FILE"
-if ! flock -n 9; then
-    echo "[xiboplayer] Already running ($LOCK_FILE is locked). Exiting." >&2
-    exit 1
-fi
+lock_instance() {
+    # The kernel releases the lock however this process ends. The file itself stays: removing
+    # it would let two starts lock two different files. Children must not inherit it (9>&-).
+    exec 9>"$LOCK_FILE"
+    if ! flock -n 9; then
+        echo "[xiboplayer] Already running ($LOCK_FILE is locked). Exiting." >&2
+        exit 1
+    fi
 
-trap cleanup EXIT
-# A requested stop is a clean exit.
-trap 'exit 0' INT TERM HUP
+    trap cleanup EXIT
+    # A requested stop is a clean exit.
+    trap 'exit 0' INT TERM HUP
+}
 
-# No cmsUrl in config.json → unconfigured. Wipe stale browser data so
-# the PWA shows the setup screen instead of booting from ghost config.
-# That data includes the identity of the display, so a file that cannot be read
-# (cut short by a power failure, say) must not count as unconfigured.
-if [[ -e "$CONFIG_FILE" ]] && ! is_json_object "$CONFIG_FILE"; then
-    echo "[xiboplayer] ERROR: $CONFIG_FILE is damaged. Using defaults and keeping the browser data." >&2
-elif [[ -d "$DATA_DIR" && -z "$(jq -r '.cmsUrl // empty' "$CONFIG_FILE" 2>/dev/null)" ]]; then
-    rm -rf "$DATA_DIR/Default/Local Storage" \
-           "$DATA_DIR/Default/IndexedDB" \
-           "$DATA_DIR/Default/Service Worker" \
-           "$DATA_DIR/Default/Cache" \
-           "$DATA_DIR/Default/Code Cache" 2>/dev/null || true
-    echo "[xiboplayer] Unconfigured — cleared stale browser data" >&2
-fi
+clear_unconfigured_data() {
+    # No cmsUrl in config.json → unconfigured. Wipe stale browser data so
+    # the PWA shows the setup screen instead of booting from ghost config.
+    # That data includes the identity of the display, so a file that cannot be read
+    # (cut short by a power failure, say) must not count as unconfigured.
+    if [[ -e "$CONFIG_FILE" ]] && ! is_json_object "$CONFIG_FILE"; then
+        echo "[xiboplayer] ERROR: $CONFIG_FILE is damaged. Using defaults and keeping the browser data." >&2
+    elif [[ -d "$DATA_DIR" && -z "$(jq -r '.cmsUrl // empty' "$CONFIG_FILE" 2>/dev/null)" ]]; then
+        rm -rf "$DATA_DIR/Default/Local Storage" \
+               "$DATA_DIR/Default/IndexedDB" \
+               "$DATA_DIR/Default/Service Worker" \
+               "$DATA_DIR/Default/Cache" \
+               "$DATA_DIR/Default/Code Cache" 2>/dev/null || true
+        echo "[xiboplayer] Unconfigured — cleared stale browser data" >&2
+    fi
+}
 
 # ---------------------------------------------------------------------------
 # Disable screen blanking / DPMS
@@ -698,6 +706,10 @@ prepare_profile() {
 # Main
 # ---------------------------------------------------------------------------
 main() {
+    read_settings "$@"
+    lock_instance
+    clear_unconfigured_data
+
     echo "[xiboplayer] Starting xiboplayer (self-contained)" >&2
     [[ -n "$INSTANCE" ]] && echo "[xiboplayer]   Instance: $INSTANCE" >&2
     echo "[xiboplayer]   Browser: $BROWSER" >&2
@@ -774,4 +786,7 @@ main() {
     exit "$rc"
 }
 
-main "$@"
+# A script that sources this one (the tests) gets the functions, and nothing starts.
+if ! (return 0 2>/dev/null); then
+    main "$@"
+fi
