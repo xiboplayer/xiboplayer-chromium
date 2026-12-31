@@ -255,6 +255,13 @@ SH
     absent "--v=" "$W/browser.args"
 }
 
+@test "the browser keeps its limit for a page that floods it with calls" {
+    launch
+    wait_until 10 browser_up
+    grep -qx -- "--no-first-run" "$W/browser.args"
+    absent "ipc-flooding" "$W/browser.args"
+}
+
 make_identity() {
     mkdir -p "$PROFILE/Default/Local Storage" "$PROFILE/Default/IndexedDB"
     touch "$PROFILE/Default/Local Storage/key" "$PROFILE/Default/IndexedDB/key"
