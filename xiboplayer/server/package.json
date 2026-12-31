@@ -1,12 +1,12 @@
 {
   "name": "xiboplayer-server",
-  "version": "0.7.26",
+  "version": "0.7.27",
   "private": true,
   "description": "Local HTTP server for xiboplayer-chromium (serves PWA + proxies CMS)",
   "license": "AGPL-3.0-or-later",
   "dependencies": {
-    "@xiboplayer/proxy": "0.7.26",
-    "@xiboplayer/pwa": "0.7.26",
-    "@xiboplayer/utils": "0.7.26"
+    "@xiboplayer/proxy": "0.7.27",
+    "@xiboplayer/pwa": "0.7.27",
+    "@xiboplayer/utils": "0.7.27"
   }
 }
