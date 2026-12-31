@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           xiboplayer-chromium
-Version:        0.7.25
+Version:        0.7.26
 Release:        1%{?dist}
 Summary:        Self-contained Xibo digital signage player (Chromium kiosk)
 
@@ -142,6 +142,10 @@ if [ $1 -eq 0 ] ; then
 fi
 
 %changelog
+* Thu Dec 31 2026 Pau Aliagas <pau@xiboplayer.org> - 0.7.26-1
+- @xiboplayer/* 0.7.26
+- fix: show a layout that changed in the CMS under the same number
+
 * Wed Dec 30 2026 Pau Aliagas <pau@xiboplayer.org> - 0.7.25-1
 - @xiboplayer/* 0.7.25
 - fix: restart after updates on Rocky, page watch behind the proxy, document Debian
