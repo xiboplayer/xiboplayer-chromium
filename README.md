@@ -48,10 +48,15 @@ sudo dnf install xiboplayer-chromium
 
 **Ubuntu/Debian:**
 ```bash
-curl -fsSL https://dl.xiboplayer.org/deb/GPG-KEY.asc | sudo gpg --dearmor -o /usr/share/keyrings/xibo-players.gpg
-sudo curl -fsSL https://dl.xiboplayer.org/deb/xibo-players.sources -o /etc/apt/sources.list.d/xibo-players.sources
+curl -fsSL https://dl.xiboplayer.org/deb/GPG-KEY.asc | sudo gpg --dearmor -o /usr/share/keyrings/xiboplayer.gpg
+echo "Types: deb
+URIs: https://dl.xiboplayer.org/deb/ubuntu/24.04
+Suites: ./
+Signed-By: /usr/share/keyrings/xiboplayer.gpg" | sudo tee /etc/apt/sources.list.d/xiboplayer.sources
 sudo apt update && sudo apt install xiboplayer-chromium
 ```
+
+On Debian 13, use `deb/debian/trixie` in place of `deb/ubuntu/24.04`.
 
 ### From local build
 
