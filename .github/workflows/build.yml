@@ -55,12 +55,12 @@ jobs:
   rpm:
     needs: [test, wait-for-pwa]
     if: always() && needs.test.result == 'success' && (needs.wait-for-pwa.result == 'success' || needs.wait-for-pwa.result == 'skipped')
-    uses: xiboplayer/.github/.github/workflows/build-rpm.yml@ddd40ff267ecd0b3197818d1dec5a5c665803839  # main
+    uses: xiboplayer/.github/.github/workflows/build-rpm.yml@93d071a9bfbabe59f012424f309f71e899b010e0  # main
     with:
       package-name: xiboplayer-chromium
       rpm-spec: 'xiboplayer-chromium.spec'
       rpm-script: 'build-rpm.sh'
-      fedora-matrix: '["44", "45"]'
+      fedora-matrix: '["45"]'
       # Package is BuildArch: noarch — one build produces a .noarch.rpm
       # that works on any architecture. Building on both x86_64 and aarch64
       # produces two artifacts with the same filename; download-artifact's
